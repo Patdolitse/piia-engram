@@ -24,11 +24,11 @@
 
 - 对待审的经验或决策，`engram review show <id>`（文本和 `--json`）与 `engram review interactive` 现在会显示一节“影响预览”：批准后会不会出现在本项目的续接简报里、会挤掉哪一条，或者为什么不会出现；用它自己的话组成的几个提问会不会让提问 hook 列出它，不会时说明原因；它与哪些条目高度相似、问题相同，会取代哪一条、会与哪一条并存；最后是一句描述性的结论。预览是只读模拟，不写入任何内容，`engram review show` 现在以只读方式打开存储。加 `--json` 时它在 `impact_preview` 键里。它只针对单个条目计算，审核列表和 `engram review export` 里没有；AI 客户端经 MCP 拿不到。详见[用户指南](docs/user-guide.zh-CN.md)。
 
-- Codex：`engram setup` 配置 Codex 时，现在还会在 Codex 的 `hooks.json`（在 `CODEX_HOME` 下，未设置时在 `~/.codex`）里注册两个 Engram hook：会话开始时注入与 Claude Code 相同的续接简报；每次提问时注入相符的已批准条目标题，与 Claude Code 的提问 hook 加的内容相同。Codex 只运行你信任过的新 hook 或改过的 hook：需要在 Codex 里打开 `/hooks`，信任一次这两个 Engram 条目。Codex 的 `config.toml` 自己声明了 hook 时，不会新建 `hooks.json`，`engram setup` 会打印需要手动加进去的命令。`ENGRAM_CODEX_HOOKS=off` 关闭这两个 hook；`ENGRAM_PROMPT_HOOK=off` 关闭所有客户端的提问时标题。详见 [Codex](docs/integrations/codex.md)。
+- Codex：`engram setup` 配置 Codex 时，现在还会在 Codex 的 `hooks.json`（在 `CODEX_HOME` 下，未设置时在 `~/.codex`）里注册两个 Engram hook：会话开始时注入与 Claude Code 相同的续接简报；每次提问时注入相符的已批准条目标题，与 Claude Code 的提问 hook 加的内容相同。Codex 只运行你信任过的新 hook 或改过的 hook：需要在 Codex 里打开 `/hooks`，信任一次这两个 Engram 条目。Codex 的 `config.toml` 自己声明了 hook 时，不会新建 `hooks.json`，`engram setup` 会打印需要手动加进去的命令。`ENGRAM_CODEX_HOOKS=off` 关闭这两个 hook（管不到改为运行 Claude Code 的 Engram hook 的条目，例如手动加的）；`ENGRAM_PROMPT_HOOK=off` 关闭所有客户端的提问时标题。详见 [Codex](docs/integrations/codex.md)。
 
 - Cursor：`engram setup` 配置 Cursor 时，现在还会在 `~/.cursor/hooks.json` 里注册 Engram 的会话开始 hook，新对话开始时带上续接简报。Cursor 没有提问时的标题注入。`ENGRAM_CURSOR_HOOKS=off` 关闭这个 hook。详见 [Cursor](docs/integrations/cursor.md)。
 
-- `engram doctor` 现在会检查 Codex 和 Cursor 的 hook，`engram doctor --fix` 会补上缺少的、去掉重复的、修好起不来或找不到你的存储的 Engram 条目。你自己的 hook 保持原样，文件改动前先备份；无法解析或不符合客户端文档格式的 `hooks.json` 只报告原因，不做改动。
+- `engram doctor` 现在会在 Codex 或 Cursor 已配置 Engram（或其 `hooks.json` 里已有 Engram 条目）时检查它的 hook，否则只提示运行 `engram setup`；`engram doctor --fix` 会补上缺少的、修好起不来或找不到你的存储的 Engram 条目。重复的 Engram 条目在 Cursor 里会被去掉，在 Codex 里只报告不删除，因为删掉一条会让 Codex 跳过排在它后面的 hook，直到你重新信任。你自己的 hook 保持原样，文件改动前先备份；无法解析或不符合客户端文档格式的 `hooks.json` 只报告原因，不做改动。
 
 ### 变更
 
@@ -38,7 +38,7 @@
 
 - **行为变化：** 新决策与已有决策问题相同、选择不同时，如果两者明显适用于不同的情况（项目不同，或 `applies_when` 不同），不再作为“取代旧决策”的提案。它在任何审批模式下仍然等你审核，但不取代任何条目：审核卡片会写明它与哪条决策问题相同、判断为适用情况不同、建议并存。批准后两条决策并存并互相关联；否决则丢弃这条新决策。主题标签不同不算适用情况不同。情况相同或分辨不出时，仍然是与以前一样的取代提案。
 
-- 提问 hook（Claude Code，以及现在的 Codex）也能照顾很短或接着上次的提问（如“继续”）：会一并列出与本项目交接里尚未关闭的事项（焦点、下一步、卡点）明显相符的已批准经验和决策，排在提问自己匹配到的条目之后，总数仍不超过三行，每行注明是哪个事项。用 `engram loops close` 关闭的、或已被后续会话完成的事项不会用到；具体的提问不会读取开放事项。条目的 `applies_when` 现在参与 hook 的匹配。
+- 提问 hook（Claude Code，以及现在的 Codex）也能照顾很短或接着上次的提问（如“继续”）：会一并列出与本项目交接里尚未关闭的事项（焦点、下一步、卡点）明显相符的已批准经验和决策，排在提问自己匹配到的条目之后，总数仍不超过三行，每行注明是哪个事项。用 `engram loops close` 关闭的、或已被后续会话完成的事项不会用到。其它提问只按提问自己的文字匹配；是否在接着之前的工作，看的是提问开头附近的词，所以开头附近带有“继续”“resume”这类词的具体提问（例如“fix the resume brief header”）也可能用到开放事项。条目的 `applies_when` 现在参与 hook 的匹配。
 
 - `get_relevant_knowledge` 会把与本项目开放事项相关的已批准经验排在前面，返回结构不变。
 

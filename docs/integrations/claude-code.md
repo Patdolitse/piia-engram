@@ -177,8 +177,11 @@ looks at the items still open in this project's handoff, the focus, next steps
 and blockers the resume brief shows, and can add approved lessons or decisions
 that clearly match one of them, within the same limit of three lines. Such a
 line ends with the item it relates to. Items you closed with `engram loops
-close`, or that a later session record lists as completed, are not used, and a
-specific prompt does not look at the open items at all.
+close`, or that a later session record lists as completed, are not used. Other
+prompts are matched on their own words. Whether a prompt picks up earlier work
+is judged from the words near its start, so a specific prompt with a word such
+as "continue" or "resume" there (for example "fix the resume brief header")
+can also get lines from the open items.
 
 "Approved" here means the same as in the resume brief: an entry you approved in
 `engram review`, confirmed with `engram confirm`, or pinned, whose content has

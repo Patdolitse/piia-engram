@@ -7,6 +7,9 @@ read their input or open the store; the registration stays. A variable per
 client because a hook only sees its client's environment, and a shared one set
 in a shell profile would also switch off the other clients started from it.
 ``ENGRAM_PROMPT_HOOK=off`` still switches off the per-prompt titles everywhere.
+The switch sits in front of the Codex entry modules only: an entry in Codex's
+``hooks.json`` that runs a Claude Code hook module directly (which
+``client_hooks`` counts as Engram's and leaves in place) does not read it.
 """
 
 from __future__ import annotations

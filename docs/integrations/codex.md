@@ -30,7 +30,7 @@ review, import/export, local tool registry, and governance workflows.
 
 ## Memory hooks
 
-`engram setup` (and `engram doctor --fix`) also adds two hooks to Codex's
+When `engram setup` configures Codex, it also adds two hooks to Codex's
 `hooks.json` (in `$CODEX_HOME`, otherwise `~/.codex`):
 
 - when a session starts, the same resume brief Claude Code gets;
@@ -45,10 +45,20 @@ be parsed, Engram leaves it untouched and `engram doctor` says why. If
 `config.toml` in the same directory declares hooks itself, Engram does not add
 a `hooks.json` next to it; `engram setup` prints the commands to add there.
 
-To turn both hooks off, set `ENGRAM_CODEX_HOOKS=off` in the environment Codex
-starts from. `ENGRAM_PROMPT_HOOK=off` turns off the per-prompt titles in every
-client. `engram doctor` reports a missing, duplicated or misdirected Engram
-hook, and `engram doctor --fix` repairs it.
+To turn these two hooks off, set `ENGRAM_CODEX_HOOKS=off` in the environment
+Codex starts from. The switch does not reach an entry in `hooks.json` that
+runs one of Claude Code's Engram hooks instead (one added by hand, for
+example): Engram counts such an entry as its own and leaves it as it is, so
+remove it from the file to stop it. `ENGRAM_PROMPT_HOOK=off` turns off the
+per-prompt titles in every client, such an entry included.
+
+Once Engram is set up for Codex, or `hooks.json` already holds an Engram hook,
+`engram doctor` checks these hooks and reports a missing, duplicated or
+misdirected one; `engram doctor --fix` adds a missing hook and repairs a
+misdirected one. A duplicated Engram entry is only reported: Engram does not
+remove it, because Codex would then skip the hooks after it until you trust
+them again, so remove the extra entry yourself. For a Codex that Engram is not
+set up for, `engram doctor` only points to `engram setup` and changes nothing.
 
 ## Smoke test
 
