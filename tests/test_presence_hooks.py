@@ -311,6 +311,19 @@ def test_lines_follow_the_language_preference(world, run):
     assert _answer(run(prompt_recall, _prompt_payload(world, session="p-2")))["systemMessage"] == HINT_EN
 
 
+def test_a_line_built_without_a_language_follows_the_preference(world):
+    """Nothing handed over reads the stored preference; nothing stored is Chinese."""
+    counts = {"lessons": 1, "decisions": 1, "open_items": 3}
+    found = {"items": [{"title": PORT_TITLE}]}
+    assert auto_inject_resume_brief._user_line({"counts": counts}) == BRIEF_EN
+    assert prompt_recall._user_line(found) == HINT_EN
+
+    (world.root / "identity" / "profile.json").unlink()
+
+    assert auto_inject_resume_brief._user_line({"counts": counts}) == BRIEF_ZH
+    assert prompt_recall._user_line(found) == HINT_ZH
+
+
 @pytest.mark.parametrize("value, expected", [("中文", "zh"), ("zh", "zh"), ("zh-CN", "zh"),
                                              ("Chinese", "zh"), ("简体中文", "zh"),
                                              ("English", "en"), ("en", "en"), ("en-US", "en"),

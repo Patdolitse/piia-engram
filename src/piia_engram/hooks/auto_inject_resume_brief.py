@@ -38,14 +38,16 @@ def main(client: str = "claude_code") -> int:
     """``client``: who started the hook, for the activity record (Codex's entry passes its own)."""
     started = time.monotonic()
     try:
+        # A session Engram itself started still gets the brief, but it is not
+        # one of the user's sessions: no line for the user, no activity record.
+        # Only the environment the hook was started in says so: the registered
+        # command carries the same variable as ``--env`` for every session.
+        own_session = os.environ.get("CLAUDE_INVOKED_BY", "").startswith("engram_")
         _apply_argv_env(sys.argv[1:])
         if os.environ.get("CLAUDE_INVOKED_BY") == "engram_recursive":
             print(json.dumps({"continue": True}))
             return 0
-        # A session Engram itself started still gets the brief, but it is not
-        # one of the user's sessions: no line for the user, no activity record.
-        own_session = os.environ.get("CLAUDE_INVOKED_BY", "").startswith("engram_")
-        if own_session:
+        if os.environ.get("CLAUDE_INVOKED_BY", "").startswith("engram_"):
             os.environ["CLAUDE_INVOKED_BY"] = "engram_recursive"
         from ._budget import HOOK_TIMEOUT_SECONDS, HOST_MARGIN_SECONDS, read_with_budget
 
@@ -97,7 +99,8 @@ def _user_line(delivered: dict) -> str:
         from . import _presence
         if not _presence.enabled():
             return ""
-        return _presence.brief_line(delivered.get("counts"), delivered.get("lang") or "en")
+        return _presence.brief_line(delivered.get("counts"),
+                                    delivered.get("lang") or _presence.language())
     except Exception:
         return ""
 

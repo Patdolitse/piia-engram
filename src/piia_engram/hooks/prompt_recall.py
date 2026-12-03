@@ -611,7 +611,7 @@ def _user_line(found: dict) -> str:
             return ""
         items = found["items"]
         return _presence.hint_line([item.get("title") for item in items], len(items),
-                                   found.get("lang") or "en")
+                                   found.get("lang") or _presence.language())
     except Exception:
         return ""
 
@@ -635,10 +635,13 @@ def main(client: str = "claude_code") -> int:
     """``client``: who started the hook, for the activity record (Codex's entry passes its own)."""
     started = time.monotonic()
     try:
+        # Read before ``--env`` is applied: only the environment the hook was
+        # started in says that Engram itself started the session.
+        own_session = os.environ.get("CLAUDE_INVOKED_BY", "").startswith("engram_")
         _apply_argv_env(sys.argv[1:])
         if switched_off():
             return 0
-        if os.environ.get("CLAUDE_INVOKED_BY", "").startswith("engram_"):
+        if own_session:
             return 0  # a session Engram itself started
         found = _read_with_budget(started)
         if not found:
