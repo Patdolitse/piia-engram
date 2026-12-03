@@ -2,8 +2,8 @@
 
 Reads the submitted prompt and the working directory from the hook input, looks
 at the approved lessons, decisions and playbooks visible for that project in a
-read-only store, and returns at most ``MAX_ITEMS`` lines of ``kind id [approved]:
-title`` as additional context. Bodies are never returned. Nothing at all is
+read-only store, and returns at most ``MAX_ITEMS`` lines of ``[approved] kind id:
+title`` as additional context (the resume brief's line format). Bodies are never returned. Nothing at all is
 written to stdout when no entry matches well enough, when the hook is switched
 off (``ENGRAM_PROMPT_HOOK=off``), when the time budget runs out, or on any
 error: the prompt always goes through, with exit status 0.
@@ -26,7 +26,7 @@ import threading
 import time
 from pathlib import Path
 
-from piia_engram.brief_index import FULL_TEXT_LINE
+from piia_engram.brief_index import FULL_TEXT_LINE, index_line
 
 from ._log import log_failure
 
@@ -279,7 +279,7 @@ def render(items: list[dict]) -> str:
     lines = [HEADER]
     for item in items:
         title = _prompt_match.one_line(item["title"], TITLE_CHARS)
-        lines.append(f"- {item['kind']} {item['id']} [approved]: {title}")
+        lines.append(index_line(title, item["id"], reviewed=True, kind=item["kind"]))
     lines.append(FOOTER)
     return "\n".join(lines)
 

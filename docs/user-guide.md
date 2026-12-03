@@ -320,8 +320,8 @@ Long-term knowledge and session continuity have separate review boundaries:
 - Recent session checkpoints and activity records can also appear in resume
   briefs and session-start context for continuity, without owner review. They
   describe recent work and next steps; they are not reviewed long-term knowledge.
-- The resume brief lists lessons and decisions as a short index: a title, the id
-  and a label, at most three of each. `approved` means you approved the entry in
+- The resume brief lists lessons and decisions as a short index: a label, the
+  id and a title, at most three of each. `approved` means you approved the entry in
   `engram review`, confirmed it with `engram confirm` or pinned it, and its
   content has not been edited since; `auto-extracted, unreviewed` means nobody
   reviewed the current content yet (a confirmation an agent makes over MCP does

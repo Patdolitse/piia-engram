@@ -150,14 +150,45 @@ def one_line(text: Any, limit: int = MAX_TITLE_CHARS) -> str:
     return first
 
 
-def index_line(title: str, item_id: Any, *, reviewed: bool, head: bool = False,
-               applies_when: str = "") -> str:
-    """``- [HEAD] title [applies when: <condition>] (id: <id>; <trust label>)``.
+# Words that make a fragment of a title read like a label or an id. A title or
+# condition that contains one loses its brackets, so ``[approved]`` or
+# ``(id: x; approved)`` inside it is plain text after the line's real label.
+_MARKER_WORDS = re.compile(r"approved|reviewed|auto-extracted|\bhead\b|\bid\s*:", re.IGNORECASE)
+_BRACKETS = re.compile(r"[\[\]()\uff08\uff09\u3010\u3011]")
+_ID_COLON = re.compile(r"\bid\s*:", re.IGNORECASE)
 
-    ``title`` and ``applies_when`` are already escaped and bounded. The condition
-    part is there only for an entry that has one.
+
+def neutralize(text: str) -> str:
+    """``text`` without anything that reads like a trust label or an id.
+
+    When the text mentions a label word (approved, unreviewed, auto-extracted,
+    HEAD) or ``id:``, its brackets and parentheses are dropped and ``id:``
+    loses its colon. Other text is returned unchanged.
+    """
+    value = str(text or "")
+    if not value or not _MARKER_WORDS.search(value):
+        return value
+    value = _ID_COLON.sub("id", _BRACKETS.sub("", value))
+    return " ".join(value.split())
+
+
+def index_line(title: str, item_id: Any, *, reviewed: bool, head: bool = False,
+               applies_when: str = "", kind: str = "") -> str:
+    """``- [<trust label>] [HEAD] <kind> <id>: title [applies when: <condition>]``.
+
+    The label and the id come first, the entry's own text after the colon, so
+    nothing a title says can stand where the label is. ``title`` and
+    ``applies_when`` are already escaped and bounded; they are neutralized here
+    (see :func:`neutralize`), and square brackets in the condition become round
+    ones so it cannot close its own bracket. ``kind`` (the prompt hook names
+    it) and the condition part appear only when given. The resume brief and the
+    prompt hook both write their lines with this function.
     """
     label = LABEL_APPROVED if reviewed else LABEL_UNREVIEWED
-    prefix = "[HEAD] " if head else ""
-    condition = f" [applies when: {applies_when}]" if applies_when else ""
-    return f"- {prefix}{title}{condition} (id: {item_id}; {label})"
+    marks = f"[{label}]" + (" [HEAD]" if head else "")
+    who = f"{kind} {item_id}" if kind else f"{item_id}"
+    condition = ""
+    if applies_when:
+        condition = str(applies_when).replace("[", "(").replace("]", ")")
+        condition = f" [applies when: {neutralize(condition)}]"
+    return f"- {marks} {who}: {neutralize(title)}{condition}"

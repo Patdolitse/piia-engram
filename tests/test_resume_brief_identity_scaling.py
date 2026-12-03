@@ -73,7 +73,7 @@ def _count_resolutions(monkeypatch) -> list:
 
 
 def _index_lines(markdown: str) -> list[str]:
-    return [line for line in markdown.splitlines() if re.search(r"\(id: [a-z0-9]+; ", line)]
+    return [line for line in markdown.splitlines() if re.match(r"- \[[^\]]+\] [a-z0-9]+: ", line)]
 
 
 @pytest.mark.parametrize("path_keyed", [False, True])

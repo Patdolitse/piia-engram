@@ -115,6 +115,7 @@ def _sanitize_session_id_for_path(session_id: str, fallback: datetime) -> str:
 
 _RESUME_WRAPPER_OPEN = "<engram-resume"
 _RESUME_WRAPPER_CLOSE = "</engram-resume>"
+_RESUME_CLOSE_SPOOF = re.compile(r"<(\s*/\s*engram-resume[^>]*)(>?)", re.IGNORECASE)
 
 
 def _escape_resume_brief_text(value: Any) -> str:
@@ -138,7 +139,9 @@ def _escape_resume_brief_text(value: Any) -> str:
         return ""
     # Block close-tag spoofing first, then opening-tag spoofing. Replace
     # with visible placeholders so a reviewer can see what was scrubbed.
-    s = s.replace(_RESUME_WRAPPER_CLOSE, "&lt;/engram-resume&gt;")
+    # Any spelling of the closing tag counts (case, spaces around the slash).
+    s = _RESUME_CLOSE_SPOOF.sub(
+        lambda m: "&lt;" + m.group(1) + ("&gt;" if m.group(2) else ""), s)
     # Block any other ``<engram-resume*>`` opener (case-insensitive simple
     # match — defense in depth, not parsing).
     lower = s.lower()

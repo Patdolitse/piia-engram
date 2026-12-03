@@ -163,7 +163,7 @@ records without a digest do not count toward that limit.
 Setup also registers a UserPromptSubmit hook. When you send a prompt, it looks
 at the approved lessons, decisions and playbooks visible for the current project
 and, if some of their titles clearly match the prompt, adds up to three lines of
-`kind id [approved]: title` to the context, followed by one line saying which
+`[approved] kind id: title` to the context, followed by one line saying which
 Engram tools return the full text and the review history. It never adds the
 body of an entry, never lists an entry that is waiting for review, and names an
 entry at most once per session. When nothing matches clearly it adds nothing.
