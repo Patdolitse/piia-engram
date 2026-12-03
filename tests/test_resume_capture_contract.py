@@ -47,7 +47,7 @@ def test_digest_key_truncation_is_visible_in_all_resume_outputs(tmp_path, field,
     selected = resume["handoff"][field][0]
     assert selected != original and selected.endswith("…")
     assert any(item["kind"] == field for item in resume["omitted"])
-    assert "get_session_digest" in resume["pack_meta"]["retrieval_hint"]
+    assert "get_recent_context" in resume["pack_meta"]["retrieval_hint"]
     brief = eng.get_resume_brief(str(project), token_budget=512)
     assert field in brief["omitted"]["sections"]
     agent = eng.build_agent_context_pack(str(project), token_budget=512)
@@ -153,7 +153,7 @@ def test_key_fields_survive_before_background(tmp_path, monkeypatch, mode, budge
         assert "Pending sample rule." not in json.dumps(resume["trusted_context"])
     if budget in (128, 256):
         assert brief["omitted"]["sections"]
-        assert "get_project_snapshot" in brief["omitted"]["retrieval_hint"]
+        assert "get_project_context" in brief["omitted"]["retrieval_hint"]
 
 
 def test_long_key_fields_report_field_cuts_without_inventing_completion(tmp_path):

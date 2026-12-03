@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import brief_index as _brief_index
 from . import recall_policy as _recall_policy
 from .continuity_digest import build_session_digest, sanitize_digest_value
 from .encoding_repair import repair_text
@@ -158,6 +159,31 @@ def _escape_resume_brief_text(value: Any) -> str:
         out.append("&lt;" + s[hit + 1 : end] + "&gt;")
         idx = end + 1
     return "".join(out)
+
+
+def _resume_index_title(kind: str, row: dict[str, Any]) -> str:
+    """One escaped title line for the brief's index; empty when the row has none."""
+    if kind == "lessons":
+        return _escape_resume_brief_text(_brief_index.one_line(row.get("summary")))
+    half = _brief_index.MAX_TITLE_CHARS // 2
+    question = _escape_resume_brief_text(
+        _brief_index.one_line(row.get("question") or row.get("title"), half))
+    choice = _escape_resume_brief_text(_brief_index.one_line(row.get("choice"), half))
+    if question and choice:
+        return f"**{question}** -> {choice}"
+    return question
+
+
+def _resume_index_text(row: dict[str, Any]) -> str:
+    """The text a row is ranked by against the task cue."""
+    parts = []
+    for key in ("summary", "question", "title", "choice", "domain", "detail", "reasoning", "tags"):
+        value = row.get(key)
+        if isinstance(value, (list, tuple)):
+            value = " ".join(str(v) for v in value)
+        if value:
+            parts.append(str(value))
+    return "\n".join(parts)
 
 
 def _resume_brand_line(n_memories: int, project_label: str, last_session_when: str) -> str:
@@ -2080,7 +2106,8 @@ class ContextStoreMixin:
         - Project snapshot (version, tech stack, known issues)
         - Today's daily log entries (if any) — short timeline
         - Last 1–2 recent context sessions (cross-tool, newest first)
-        - Top 3 verified lessons and decisions for the project's domain
+        - A short index of lessons and decisions (title, id, trust label): up
+          to 3 each, the ones most related to the current task
         - Suggested docs the AI should read next (filesystem-checked)
 
         Output is wrapped in ``<engram-resume priority="high">`` tags so
@@ -2334,109 +2361,50 @@ class ContextStoreMixin:
         # (id, rendered line) per knowledge section, for the budget omission report
         section_items: dict[str, list[tuple[str, str]]] = {}
 
-        try:
-            if hasattr(self, "get_lessons"):
-                lessons = self.get_lessons(
+        # Rows the index may list, per kind: newest first, Owner-pinned rows
+        # first. Which few are listed is decided after the handoff below, which
+        # supplies the task cue. ``scoped_rows`` keeps every active row in this
+        # brief's scope, so the pending-review count below reads and scopes the
+        # store once, not twice.
+        scoped_rows: dict[str, list] = {}
+        index_candidates: dict[str, list] = {}
+        for _kind, _getter in (("lessons", "get_lessons"), ("decisions", "get_decisions")):
+            try:
+                if not hasattr(self, _getter):
+                    continue
+                _rows = getattr(self, _getter)(
                     limit=None,
                     project_folder=project_folder,
                     _update_access=False,
                     _migrate_fields=False,
-                )
-                if lessons:
-                    parts = ["## Recent verified lessons"]
-                    # Owner-pinned lessons first (stable), then the newest.
-                    for L in _recall_policy.pinned_first(reversed(lessons)):
-                        if L.get("status") != "active":
-                            continue
-                        if project_folder and not _context_entry_visible_for_project(
-                            L,
-                            project_folder,
-                            include_global=False,
-                            include_label_compat=False,
-                        ):
-                            continue
-                        if not project_folder and not _context_entry_visible_for_project(
-                            L,
-                            project_folder,
-                        ):
-                            continue
-                        lesson_id = L.get("id")
-                        if _recall_policy.classify(L, supersede_index).state != _recall_policy.TRUSTED:
-                            continue
-                        summary = (L.get("summary") or "").strip()
-                        if summary:
-                            prefix = (
-                                "[HEAD] "
-                                if isinstance(lesson_id, str) and lesson_id in version_heads
-                                else ""
-                            )
-                            line = f"- {prefix}{_escape_resume_brief_text(summary)}"
-                            parts.append(line)
-                            section_items.setdefault("lessons", []).append(
-                                (str(lesson_id or ""), line)
-                            )
-                        if len(parts) >= 4:
-                            break
-                    if len(parts) > 1:
-                        n_lessons = len(parts) - 1
-                        sections.append(("lessons", "\n".join(parts)))
-        except Exception as exc:
-            sections_skipped.append(f"lessons ({exc})")
-
-        try:
-            if hasattr(self, "get_decisions"):
-                decs = self.get_decisions(
-                    limit=None,
-                    project_folder=project_folder,
-                    _update_access=False,
-                    _migrate_fields=False,
-                )
-                if decs:
-                    parts = ["## Recent verified decisions"]
-                    for D in _recall_policy.pinned_first(reversed(decs)):
-                        if D.get("status") != "active":
-                            continue
-                        if project_folder and not _context_entry_visible_for_project(
-                            D,
-                            project_folder,
-                            include_global=False,
-                            include_label_compat=False,
-                        ):
-                            continue
-                        if not project_folder and not _context_entry_visible_for_project(
-                            D,
-                            project_folder,
-                        ):
-                            continue
-                        decision_id = D.get("id")
-                        if _recall_policy.classify(D, supersede_index).state != _recall_policy.TRUSTED:
-                            continue
-                        q = (D.get("question") or D.get("title") or "").strip()
-                        c = (D.get("choice") or "").strip()
-                        prefix = (
-                            "[HEAD] "
-                            if isinstance(decision_id, str) and decision_id in version_heads
-                            else ""
-                        )
-                        safe_q = _escape_resume_brief_text(q)
-                        safe_c = _escape_resume_brief_text(c)
-                        line = ""
-                        if safe_q and safe_c:
-                            line = f"- {prefix}**{safe_q}** -> {safe_c}"
-                        elif safe_q:
-                            line = f"- {prefix}{safe_q}"
-                        if line:
-                            parts.append(line)
-                            section_items.setdefault("decisions", []).append(
-                                (str(decision_id or ""), line)
-                            )
-                        if len(parts) >= 4:
-                            break
-                    if len(parts) > 1:
-                        n_decisions = len(parts) - 1
-                        sections.append(("decisions", "\n".join(parts)))
-        except Exception as exc:
-            sections_skipped.append(f"decisions ({exc})")
+                ) or []
+                _scoped = []
+                _eligible = []
+                for _row in _recall_policy.pinned_first(reversed(_rows)):
+                    if not isinstance(_row, dict) or _row.get("status") != "active":
+                        continue
+                    if project_folder and not _context_entry_visible_for_project(
+                        _row,
+                        project_folder,
+                        include_global=False,
+                        include_label_compat=False,
+                    ):
+                        continue
+                    if not project_folder and not _context_entry_visible_for_project(
+                        _row,
+                        project_folder,
+                    ):
+                        continue
+                    _scoped.append(_row)
+                    if _recall_policy.classify(_row, supersede_index).state != _recall_policy.TRUSTED:
+                        continue
+                    if not _resume_index_title(_kind, _row):
+                        continue
+                    _eligible.append(_row)
+                index_candidates[_kind] = _eligible
+                scoped_rows[_kind] = _scoped
+            except Exception as exc:
+                sections_skipped.append(f"{_kind} ({exc})")
 
         # ---- 6. Suggested next reads (doc paths) -----------------------
         if suggested_docs:
@@ -2494,6 +2462,48 @@ class ContextStoreMixin:
         if open_loop_report:
             structured_handoff["open_loops"] = open_loop_report
         field_cuts.extend(background_cuts)
+
+        # ---- 5b. Lesson / decision index --------------------------------
+        # A few rows per kind, the ones most related to the task cue (focus,
+        # next action, blocker); without a cue, the newest. One line each:
+        # title, id, trust label.
+        index_cue = _brief_index.cue_terms([
+            structured_handoff.get("current_focus"),
+            *(structured_handoff.get("next_actions") or []),
+            *(structured_handoff.get("blocked_on") or []),
+            structured_handoff.get("last_failure_reason"),
+        ])
+        for _kind, _heading in (("lessons", _brief_index.LESSONS_HEADING),
+                                ("decisions", _brief_index.DECISIONS_HEADING)):
+            try:
+                _lines = [_heading]
+                for _row in _brief_index.select(
+                    index_candidates.get(_kind) or [],
+                    index_cue,
+                    text_of=_resume_index_text,
+                    reviewed=_recall_policy.is_owner_reviewed,
+                    pinned=_recall_policy.is_pinned,
+                ):
+                    _row_id = _row.get("id")
+                    _line = _brief_index.index_line(
+                        _resume_index_title(_kind, _row),
+                        _escape_resume_brief_text(_row_id or ""),
+                        reviewed=_recall_policy.is_owner_reviewed(_row),
+                        head=isinstance(_row_id, str) and _row_id in version_heads,
+                    )
+                    _lines.append(_line)
+                    section_items.setdefault(_kind, []).append((str(_row_id or ""), _line))
+                if len(_lines) > 1:
+                    if _kind == "lessons":
+                        n_lessons = len(_lines) - 1
+                    else:
+                        n_decisions = len(_lines) - 1
+                    sections.append((_kind, "\n".join(_lines)))
+            except Exception as exc:
+                sections_skipped.append(f"{_kind} ({exc})")
+        if n_lessons or n_decisions:
+            sections.append(("knowledge_lookup", _brief_index.FULL_TEXT_LINE))
+
         from .connection_report import store_identity
         store = store_identity(self.root)
         sections_freshness = resume_freshness.setdefault("sections", {})
@@ -2590,13 +2600,23 @@ class ContextStoreMixin:
         # low/medium-risk memories auto-absorb into verified, while high-risk
         # ones land in staging awaiting approval. Surface that backlog up front
         # so the next AI knows there is something to review (and how much of it
-        # is high-risk) without having to call list_pending_staging itself.
+        # is high-risk). Deciding them is the Owner's local ``engram review``.
         # Render-only and guarded — never changes what is stored or selected.
         try:
             pending_total = 0
             pending_high = 0
-            for getter in ("get_lessons", "get_decisions"):
+            for _kind, getter in (("lessons", "get_lessons"), ("decisions", "get_decisions")):
                 if not hasattr(self, getter):
+                    continue
+                if _kind in scoped_rows:
+                    # Already read and scoped for the index above (active rows
+                    # in this brief's scope).
+                    for item in scoped_rows[_kind]:
+                        if item.get("tier") != "staging":
+                            continue
+                        pending_total += 1
+                        if item.get("risk_level") == "high":
+                            pending_high += 1
                     continue
                 rows = getattr(self, getter)(
                     limit=None,
@@ -2630,7 +2650,7 @@ class ContextStoreMixin:
                 note = f"- **pending_review**: {pending_total} 条待审记忆"
                 if pending_high > 0:
                     note += f"（含 {pending_high} 条高风险）"
-                note += "，用 list_pending_staging 查看、batch_review_staging 处理"
+                note += "，由 Owner 在本地用 engram review 查看和处理"
                 handoff_lines.append(note)
         except Exception:
             pass
@@ -2638,7 +2658,8 @@ class ContextStoreMixin:
 
         # ---- Assemble with token budget --------------------------------
         # Priority: handoff > identity > project_snapshot > daily_log
-        #           > recent_context > lessons > decisions > suggested_docs
+        #           > recent_context > lessons > decisions > knowledge_lookup
+        #           > suggested_docs
         priority = [
             "handoff",
             "identity",
@@ -2647,6 +2668,7 @@ class ContextStoreMixin:
             "recent_context",
             "lessons",
             "decisions",
+            "knowledge_lookup",
             "suggested_docs",
         ]
         by_name = {name: text for name, text in sections}
@@ -2674,6 +2696,9 @@ class ContextStoreMixin:
             for name in priority:
                 text = by_name.get(name)
                 if not text:
+                    continue
+                if name == "knowledge_lookup" and not {"lessons", "decisions"} & set(included):
+                    # The sentence refers to index lines; without any it says nothing.
                     continue
                 text_len = len(text) + 2  # for newlines between sections
                 if name == "handoff" and token_budget < 128:

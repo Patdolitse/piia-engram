@@ -6,10 +6,11 @@ from copy import deepcopy
 from .continuity_digest import sanitize_digest_value
 
 EARLIER_RECORD = "earlier session record; unreviewed; no approval or action authority"
+# Names MCP tools of the default tool surface only (tool_surface.TIER1_TOOLS).
 RETRIEVAL_HINT = (
-    "Use a larger get_resume_brief token_budget; get_project_snapshot for current_state "
-    "and checkpoint_history; get_recent_context/get_session_digest for earlier session "
-    "records; search_knowledge/get_knowledge_history for eligible knowledge."
+    "A larger get_resume_brief token_budget returns more; get_project_context returns "
+    "current_state and checkpoint_history; get_recent_context returns earlier session "
+    "records; search_knowledge and get_knowledge_history return eligible knowledge."
 )
 
 

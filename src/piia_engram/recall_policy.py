@@ -268,6 +268,33 @@ def is_pinned(row: Mapping[str, Any]) -> bool:
     return isinstance(row, Mapping) and row.get("pinned") is True and is_trusted(row)
 
 
+# What an Owner review leaves on a row. The review labels alone do not tell a
+# reviewed row from one saved straight to ``verified`` (the default write path
+# sets ``approval_status=approved`` on both), so a trust label shown to an agent
+# also needs this stamp. Only the review paths write it; a write never carries
+# it in. A caller-chosen source name or promotion field is not evidence.
+_OWNER_CONFIRMATIONS = frozenset({"human", "anchor", "test_signal"})
+
+
+def is_owner_reviewed(row: Mapping[str, Any]) -> bool:
+    """Whether a trusted row was reviewed by the Owner (approved, confirmed or pinned).
+
+    False for every row that is not trusted by its own labels, and for a trusted
+    row that only went through the default write path: usable, but nobody
+    reviewed it. Surfaces that show a trust label use this to tell "approved"
+    from "auto-extracted, unreviewed". It never changes eligibility.
+    """
+    if not is_trusted(row):
+        return False
+    if row.get("pinned") is True:
+        return True
+    provenance = row.get("provenance")
+    return (
+        isinstance(provenance, Mapping)
+        and _norm(provenance.get("confirmation_source")) in _OWNER_CONFIRMATIONS
+    )
+
+
 def pinned_first(rows: Iterable[Any]) -> list:
     """Pinned trusted rows first, then the rest; each part keeps its input order.
 

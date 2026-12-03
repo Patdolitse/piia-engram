@@ -98,10 +98,16 @@ def tokens(text: str) -> set[str]:
 # ---------------------------------------------------------------------------
 
 
+# What the Owner's review leaves on a row. The resume brief lists at most one
+# row without it per kind, so the seeded rows carry it and the brief can show
+# every trusted row; it makes no row eligible (see recall_policy.is_owner_reviewed).
+_OWNER_REVIEWED = {"confirmation_source": "human"}
+
+
 def _lesson(rid: str, token: str, **kw) -> dict:
     row = {"id": rid, "summary": f"{TOPIC} {token} lesson", "detail": f"{TOPIC} detail",
            "domain": "testing", "status": "active", "tier": "verified",
-           "timestamp": "2026-10-01T00:00:00"}
+           "timestamp": "2026-10-01T00:00:00", "provenance": dict(_OWNER_REVIEWED)}
     row.update(kw)
     return row
 
@@ -109,7 +115,7 @@ def _lesson(rid: str, token: str, **kw) -> dict:
 def _decision(rid: str, token: str, **kw) -> dict:
     row = {"id": rid, "question": f"{TOPIC} {token} question", "choice": f"{token} choice",
            "domain": "testing", "status": "active", "tier": "verified",
-           "timestamp": "2026-10-01T00:00:00"}
+           "timestamp": "2026-10-01T00:00:00", "provenance": dict(_OWNER_REVIEWED)}
     row.update(kw)
     return row
 
@@ -332,8 +338,8 @@ def test_brief_lists_exactly_the_trusted_count(env, entry, monkeypatch, capsys):
         text = json.loads(_resume_brief(m, eng, tmp_path))["markdown"]
     else:
         text = HOOKS[entry](m, eng, tmp_path, monkeypatch=monkeypatch, capsys=capsys)
-    assert len(_section_items(text, "Recent verified lessons")) == len(TRUSTED_LESSONS)
-    assert len(_section_items(text, "Recent verified decisions")) == len(TRUSTED_DECISIONS)
+    assert len(_section_items(text, "Lessons (index)")) == len(TRUSTED_LESSONS)
+    assert len(_section_items(text, "Decisions (index)")) == len(TRUSTED_DECISIONS)
     assert f"Resumed {len(TRUSTED_LESSONS) + len(TRUSTED_DECISIONS)} memories" in text
 
 
@@ -807,15 +813,15 @@ def test_pinned_rows_keep_their_eligibility_in_hooks(pinned_env, entry, monkeypa
     m, eng, root, tmp_path = pinned_env
     text = HOOKS[entry](m, eng, tmp_path, monkeypatch=monkeypatch, capsys=capsys)
     assert tokens(text) == EXPECTED[entry], entry
-    lessons = _section_items(text, "Recent verified lessons")
+    lessons = _section_items(text, "Lessons (index)")
     assert L_GUARDED in lessons[0]  # the oldest trusted lesson is pinned: listed first
 
 
 def test_pinned_rows_come_first_in_the_brief_and_cold_start(pinned_env):
     m, eng, root, tmp_path = pinned_env
     brief = json.loads(_resume_brief(m, eng, tmp_path))["markdown"]
-    assert L_GUARDED in _section_items(brief, "Recent verified lessons")[0]
-    assert D_NEW in _section_items(brief, "Recent verified decisions")[0]
+    assert L_GUARDED in _section_items(brief, "Lessons (index)")[0]
+    assert D_NEW in _section_items(brief, "Decisions (index)")[0]
     context = _user_context(m, eng, tmp_path)
     assert context.index(D_NEW) < context.index(D_APPROVED)  # cold start lists the oldest first otherwise
     assert context.index(P_APPROVED) < context.index(P_NEW)

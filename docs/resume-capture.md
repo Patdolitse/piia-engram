@@ -36,8 +36,8 @@ Unknown or conflicting source fields remain unknown or follow the existing check
 arbitration. Engram does not invent a missing next step. `omitted` names cut sections
 and fields, carries the existing budget reason/count/eligible IDs, and adds a
 `retrieval_hint`. The packs reuse their existing omitted metadata and retrieval hints.
-Use a larger brief budget, `get_project_snapshot` (including `checkpoint_history`),
-`get_recent_context`, `get_session_digest`, or the eligible knowledge search/history
+Use a larger brief budget, `get_project_context` (including `checkpoint_history`),
+`get_recent_context`, or the eligible knowledge search/history
 paths. A pointer or cut prefix is not the recovered full field. Retrieval remains
 subject to the same scope and permission rules.
 
