@@ -165,7 +165,8 @@ def test_codex_prompt_hook_answers_with_codex_protocol_and_claude_titles(store, 
     done = _process(CODEX_PROMPT, store, _codex_prompt_payload(project, PORT_PROMPT))
     assert (done.returncode, done.stderr) == (0, b"")
     context = _codex_context(done.stdout, "UserPromptSubmit")
-    assert set(_one_json_line(done.stdout)) == {"hookSpecificOutput"}
+    # The context, and the one line shown to the user only (a shared Codex output field).
+    assert set(_one_json_line(done.stdout)) == {"hookSpecificOutput", "systemMessage"}
 
     claude = _process(CLAUDE_PROMPT, store, {"session_id": "claude-p1", "cwd": str(project),
                                              "hook_event_name": "UserPromptSubmit", "prompt": PORT_PROMPT})

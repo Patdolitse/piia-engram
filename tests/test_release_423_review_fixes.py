@@ -165,6 +165,8 @@ def test_session_start_worker_corruption_does_not_quarantine(tmp_path, monkeypat
     (root / 'identity' / 'profile.json').write_text('{damaged', encoding='utf-8')
     monkeypatch.setenv('ENGRAM_DIR', str(root))
     monkeypatch.setenv('ENGRAM_HOOK_READ_TIMEOUT_SECONDS', '3')
+    # The activity record of a delivered brief is a write of its own (test_presence_hooks).
+    monkeypatch.setenv('ENGRAM_ACTIVITY_LOG', 'off')
     monkeypatch.delenv('CLAUDE_INVOKED_BY', raising=False)
     monkeypatch.setattr(sys, 'argv', ['hook'])
     monkeypatch.setattr(sys, 'stdin', io.StringIO('{}'))

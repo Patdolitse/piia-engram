@@ -6,6 +6,8 @@ only puts Codex's off switch (``ENGRAM_CODEX_HOOKS=off``) in front of
 :mod:`piia_engram.hooks.prompt_recall`; ``ENGRAM_PROMPT_HOOK=off`` works here
 too. Nothing is written to stdout when nothing matches, when switched off, on a
 timeout or on any error: the prompt always goes through, with exit status 0.
+An answer with titles comes with ``systemMessage`` (one line for the user, one
+of Codex's shared output fields) and is recorded as delivered to Codex.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ def main() -> int:
             return 0
         from . import prompt_recall
 
-        prompt_recall.main()
+        prompt_recall.main(client="codex")
     except Exception as exc:
         log_failure(HOOK, "hook failed (" + type(exc).__name__ + ")")
     return 0

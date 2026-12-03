@@ -31,7 +31,10 @@ you need advanced management surfaces.
 When `engram setup` configures Cursor, it also adds a `sessionStart` hook to
 `~/.cursor/hooks.json`: each new conversation starts with the same resume brief
 Claude Code gets. Cursor's prompt hook cannot add context for the agent, so
-Cursor gets no per-prompt memory titles.
+Cursor gets no per-prompt memory titles. Cursor hooks have no way to show a
+line to you alone, so the `◆ Engram` line Claude Code and Codex show does not
+appear here; a delivered brief is still noted in the local activity record
+described in the [user guide](../user-guide.md).
 
 Your own hooks in the file stay as they are, and the file is backed up before
 it changes. If `hooks.json` cannot be parsed or is not in the format Cursor

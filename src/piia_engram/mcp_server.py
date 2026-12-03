@@ -1391,6 +1391,81 @@ TOOL_GOVERNANCE_CLASS: dict[str, str] = {
     "search_knowledge": "read",
 }
 
+#: Read tools whose answer carries stored memory (knowledge, identity, project
+#: and session context). Each call that returns is written to the local
+#: activity record as one ``tool_read`` event: the tool's name, the client and
+#: the project folder's name; never the query, the arguments or the answer.
+#: Listings, diagnostics, permission and audit views, web reads and every
+#: write, review or export tool are left out.
+ACTIVITY_READ_TOOLS = frozenset({
+    "explore_knowledge",
+    "get_daily_log",
+    "get_decisions",
+    "get_identity_facets",
+    "get_knowledge_history",
+    "get_knowledge_inheritance",
+    "get_knowledge_overview",
+    "get_lessons",
+    "get_playbooks",
+    "get_project_context",
+    "get_recall",
+    "get_recent_context",
+    "get_relevant_knowledge",
+    "get_resume_brief",
+    "get_stale_knowledge",
+    "get_user_context",
+    "search_knowledge",
+})
+#: Clients named in the activity record; any other caller is recorded as ``mcp``.
+_ACTIVITY_CLIENTS = frozenset({"claude_code", "codex", "cursor"})
+
+
+def _record_read_activity(tool_name: str, project_folder: object = "") -> None:
+    """Write one ``tool_read`` event for a call of ``tool_name``. Never raises, never prints.
+
+    Only for the Owner's own calls on a writable store: a read by any other
+    caller, and a read-only server, stay free of disk side effects.
+    """
+    try:
+        eng = _engram
+        if eng is None or getattr(eng, "_read_only", False):
+            return
+        from piia_engram import activity
+        if not activity.enabled() or not _gov_rt.caller_is_owner(eng.root):
+            return
+        client = _write_provenance.client_label(_current_client_info()[0])
+        project = project_folder.strip().rstrip("/\\") if isinstance(project_folder, str) else ""
+        activity.record(
+            activity.EVENT_TOOL_READ,
+            client=client if client in _ACTIVITY_CLIENTS else activity.CLIENT_MCP,
+            project=eng._sanitize_project(project) if project else "",
+            counts={tool_name: 1},
+            data_dir=eng.root,
+        )
+    except Exception:
+        pass
+
+
+def _recording_read(fn):
+    """``fn`` (a read tool), with each call that returns written to the activity record."""
+    import functools
+    import inspect
+
+    signature = inspect.signature(fn)
+
+    @functools.wraps(fn)
+    async def recorded(*args, **kwargs):
+        result = await fn(*args, **kwargs)
+        try:
+            folder = signature.bind_partial(*args, **kwargs).arguments.get("project_folder", "")
+        except Exception:
+            folder = ""
+        _record_read_activity(fn.__name__, folder)
+        return result
+
+    return recorded
+
+
 _DEFAULT_SERVER_INSTRUCTIONS = (
     "Engram — the user's personal memory layer across all AI tools.\n\n"
     "Identity changes: update_identity only creates pending proposals in every mode. "
@@ -1470,6 +1545,8 @@ def _transport_tool(*args, **kwargs):
     register = _original_tool(*args, **kwargs)
     def decorate(fn):
         guarded = _guarded_tool(fn, shutting_down=lambda: _shutting_down and TOOL_GOVERNANCE_CLASS.get(fn.__name__) in WRITE_GATE_CLASSES_MUTATING)
+        if fn.__name__ in ACTIVITY_READ_TOOLS:
+            guarded = _recording_read(guarded)
         return register(guarded)
     return decorate
 

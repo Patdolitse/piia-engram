@@ -35,6 +35,12 @@ An entry is named at most once per session. The ids already named are kept in
 its own process, so this file is the only memory between prompts.
 
 No network, no MCP call: the hook does not show up in tool-call counts.
+
+An answer with titles also carries ``systemMessage``: one line for the user
+(``_presence.hint_line``; not given to the model, off with
+``ENGRAM_PRESENCE=off``), and the delivery is written to the local activity
+record (the count and the ids, never the prompt). Both come after the answer
+is decided and stay inside the time left before the host's timeout.
 """
 
 from __future__ import annotations
@@ -536,7 +542,11 @@ def render(items: list[dict]) -> str:
 
 
 def _read(deadline: float) -> dict | None:
-    """Hook input -> ``{"items", "state_path", "already"}`` or ``None`` (nothing to name)."""
+    """Hook input -> ``{"items", "state_path", "already", ...}`` or ``None`` (nothing to name).
+
+    Also ``session_id``, ``project`` (the folder's name) and ``lang``, for the
+    user's line and the activity record.
+    """
     from ._producer import _read_input
 
     hook_input = _read_input(deadline)
@@ -555,7 +565,14 @@ def _read(deadline: float) -> dict | None:
                    deadline=deadline)
     if not items:
         return None
-    return {"items": items, "state_path": state_path, "already": already}
+    found = {"items": items, "state_path": state_path, "already": already}
+    try:
+        from . import _presence
+        found.update(session_id=session_id, project=_presence.project_name(cwd),
+                     lang=_presence.language())
+    except Exception:
+        pass
+    return found
 
 
 def _read_with_budget(started: float) -> dict | None:
@@ -586,7 +603,36 @@ def _read_with_budget(started: float) -> dict | None:
     return result[0] if result else None
 
 
-def main() -> int:
+def _user_line(found: dict) -> str:
+    """The line shown to the user for the named entries; '' when switched off or on any error."""
+    try:
+        from . import _presence
+        if not _presence.enabled():
+            return ""
+        items = found["items"]
+        return _presence.hint_line([item.get("title") for item in items], len(items),
+                                   found.get("lang") or "en")
+    except Exception:
+        return ""
+
+
+def _record(found: dict, client: str, give_up_at: float) -> None:
+    """Write the named entries to the activity record, inside the time left before ``give_up_at``."""
+    try:
+        from . import _presence
+        items = found["items"]
+        _presence.record(
+            _presence.EVENT_PROMPT_HINT, client=client, session_id=found.get("session_id") or "",
+            project=found.get("project") or "", counts={"entries": len(items)},
+            items=[item.get("id") for item in items],
+            wait=_presence.wait_seconds(_presence.PROMPT_RECORD_WAIT_SECONDS,
+                                        give_up_at - time.monotonic()))
+    except Exception:
+        pass
+
+
+def main(client: str = "claude_code") -> int:
+    """``client``: who started the hook, for the activity record (Codex's entry passes its own)."""
     started = time.monotonic()
     try:
         _apply_argv_env(sys.argv[1:])
@@ -605,8 +651,12 @@ def main() -> int:
                   retry_seconds=max(0.0, min(STATE_REPLACE_RETRY_SECONDS, left)))
         output = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
                                          "additionalContext": render(items)}}
+        line = _user_line(found)
+        if line:
+            output["systemMessage"] = line
         sys.stdout.write(json.dumps(output, ensure_ascii=True) + "\n")
         sys.stdout.flush()
+        _record(found, client, started + HOOK_TIMEOUT_SECONDS - HOST_MARGIN_SECONDS)
     except Exception as exc:
         log_failure(HOOK, "hook failed (" + type(exc).__name__ + ")")
     return 0

@@ -437,6 +437,11 @@ playbooks, project snapshots, recent contexts, and daily logs.
   or entry content, and it is never sent anywhere. The files are under
   `logs/activity/` in your data folder, one per day, and are removed after 90
   days. Turn it off with `ENGRAM_ACTIVITY_LOG=off`.
+- When a hook adds context in Claude Code or Codex, the client shows you one
+  line that starts with `◆ Engram · ` (what was loaded, or the titles of the
+  first two entries suggested). It is **on by default**, is not given to the
+  model, and follows Engram's language setting. Turn it off with
+  `ENGRAM_PRESENCE=off`.
 - The per-caller governance layer is **off**; enable it with
   `ENGRAM_GOVERNANCE=1`. This is recommended when the same store is connected
   to multiple AI tools, automation, or remote-facing bridges; `engram status`

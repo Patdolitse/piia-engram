@@ -200,6 +200,32 @@ To turn it off, set `ENGRAM_PROMPT_HOOK=off` in the environment Claude Code
 passes to its hooks, for example in the `env` block of `settings.json`. The
 registration stays in place and does nothing.
 
+### A line when Engram adds context
+
+When the session-start hook delivers a resume brief, or the prompt hook adds
+titles, Claude Code also shows you one line that starts with `◆ Engram · `:
+
+```text
+◆ Engram · resume brief loaded: 3 lessons · 2 decisions · 4 open items
+◆ Engram · 2 approved entries suggested: <title>; <title>
+```
+
+Claude Code prints it as a plain line with the name of the hook event in front;
+how it looks depends on the Claude Code version. The line is for you only: it
+is not part of the context the model receives, and it appears only when
+something was actually added. The session-start line gives counts; the
+per-prompt line also shows the titles of the first two entries, cut short, so
+those titles are visible on your screen. With Engram's language set to Chinese
+(`engram dock-set-lang --lang zh`) the line is in Chinese, otherwise in English.
+
+To turn the line off, set `ENGRAM_PRESENCE=off` in the environment Claude Code
+passes to its hooks. The hooks keep working and add the same context.
+
+Each delivery is also noted in the local activity record described in the
+[user guide](../user-guide.md): counts and entry ids, never the prompt.
+`ENGRAM_ACTIVITY_LOG=off` turns that record off; the two switches are
+independent.
+
 ### Tools kept loaded
 
 Claude Code can defer MCP tools until the model searches for them. Engram asks

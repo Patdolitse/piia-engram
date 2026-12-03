@@ -158,7 +158,8 @@ def _context(out: str) -> str:
     """The injected text of a hook answer; the answer must be exactly the protocol."""
     assert out.endswith("\n") and out.count("\n") == 1
     answer = json.loads(out)
-    assert set(answer) == {"hookSpecificOutput"}
+    # ``systemMessage`` is the one line shown to the user only; it is not context.
+    assert set(answer) - {"systemMessage"} == {"hookSpecificOutput"}
     specific = answer["hookSpecificOutput"]
     assert set(specific) == {"hookEventName", "additionalContext"}
     assert specific["hookEventName"] == "UserPromptSubmit"
@@ -675,8 +676,10 @@ def test_store_is_not_changed_apart_from_the_session_state(store, run):
     after = _snapshot(store)
     added = set(after) - set(before)
     assert {name: after[name] for name in before} == before
-    assert len(added) == 1
-    assert all(name.startswith(f"logs/{prompt_recall.STATE_DIR_NAME}/") for name in added)
+    # The session's state file, and the day file of the local activity record.
+    assert len(added) == 2
+    assert sorted(name.split("/")[:2] for name in added) == [
+        ["logs", "activity"], ["logs", prompt_recall.STATE_DIR_NAME]]
 
 
 def test_no_socket_is_opened(store, run, monkeypatch):

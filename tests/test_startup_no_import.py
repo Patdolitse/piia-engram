@@ -61,12 +61,13 @@ def _changed(before: dict[str, str], after: dict[str, str]) -> list[str]:
 #                               the file-safety copy taken before session_state.json
 #                               is rewritten
 #   .engram-write.lock          empty lock files
+#   logs/activity/...           the local activity record (one line per read-tool call)
 def _is_runtime_file(rel: str) -> bool:
     name = rel.rsplit("/", 1)[-1]
     if rel in {"audit.log", "session_state.json", ".migrated_version",
                "beta_events.jsonl", "file_safety_ledger.jsonl"}:
         return True
-    if rel.startswith("contexts/"):
+    if rel.startswith("contexts/") or rel.startswith("logs/activity/"):
         return True
     if rel.startswith("backups/file_safety/") and name.startswith("session_state.json."):
         return True

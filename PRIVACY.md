@@ -87,6 +87,15 @@ the ids it already listed in the session, in a small file under `logs/` in the
 data directory. It makes no network request. `ENGRAM_PROMPT_HOOK=off` turns it
 off. See [Claude Code](docs/integrations/claude-code.md).
 
+When this hook or the session-start hook adds context in Claude Code or Codex,
+the client also shows you one line that starts with `◆ Engram · `. The
+session-start line holds counts only; the per-prompt line also shows the titles
+of the first two entries it listed, cut short, so those titles appear on your
+screen (and wherever the client itself keeps what it displays). The line is not
+given to the model and is not sent anywhere by Engram; `ENGRAM_PRESENCE=off`
+removes it. The delivery is noted in the local activity record described below
+(the number of entries and their ids, never the prompt).
+
 ## Network requests
 
 ### Default identity and knowledge tools: zero network requests

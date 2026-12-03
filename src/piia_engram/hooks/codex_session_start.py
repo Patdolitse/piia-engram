@@ -5,7 +5,9 @@ Codex reads the same answer (``hookSpecificOutput.additionalContext`` next to
 Codex's off switch (``ENGRAM_CODEX_HOOKS=off``) in front of
 :mod:`piia_engram.hooks.auto_inject_resume_brief`. Switched off it writes
 nothing and exits 0, which Codex takes as a plain success. Any failure is
-logged to ``hooks.log`` and the session starts without the brief.
+logged to ``hooks.log`` and the session starts without the brief. A returned
+brief comes with ``systemMessage`` (one line for the user, one of Codex's
+shared output fields) and is recorded as delivered to Codex.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ def main() -> int:
             return 0
         from . import auto_inject_resume_brief
 
-        auto_inject_resume_brief.main()
+        auto_inject_resume_brief.main(client="codex")
     except Exception as exc:
         log_failure(HOOK, "hook failed (" + type(exc).__name__ + ")")
     return 0

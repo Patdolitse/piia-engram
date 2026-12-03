@@ -52,6 +52,21 @@ example): Engram counts such an entry as its own and leaves it as it is, so
 remove it from the file to stop it. `ENGRAM_PROMPT_HOOK=off` turns off the
 per-prompt titles in every client, such an entry included.
 
+When one of the two hooks adds context, Codex also shows you one line that
+starts with `◆ Engram · `, for example `◆ Engram · resume brief loaded: 3
+lessons · 2 decisions · 4 open items` at session start, or `◆ Engram · 2
+approved entries suggested: <title>; <title>` after a prompt. Codex shows it as
+a hook message; older Codex versions put `warning:` in front of every hook
+message, this one included. The line is for you only: it is not part of the
+context the model receives, and it appears only when something was actually
+added. The per-prompt line shows the titles of the first two entries, cut
+short. It is in Chinese when Engram's language is set to Chinese (`engram
+dock-set-lang --lang zh`), otherwise in English. To turn the line off, set
+`ENGRAM_PRESENCE=off` in the environment Codex starts from; the hooks keep
+working and add the same context. Each delivery is also noted in the local
+activity record described in the [user guide](../user-guide.md)
+(`ENGRAM_ACTIVITY_LOG=off` turns that off separately).
+
 Once Engram is set up for Codex, or `hooks.json` already holds an Engram hook,
 `engram doctor` checks these hooks and reports a missing, duplicated or
 misdirected one; `engram doctor --fix` adds a missing hook and repairs a
