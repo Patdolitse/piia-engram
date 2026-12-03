@@ -384,7 +384,7 @@ def _prompts(eng, kind: str, row: dict, approved: dict, scope: dict, stored: dic
     if position is None:
         out["reason"] = "not_eligible"
         return out
-    entries = _prompt_match.Entries([(item["head"], item["body"]) for item in candidates])
+    entries = prompt_recall.entries_of(candidates)  # the hook's own matching and same-topic check
     topics = entries.same_topic()
     open_items: list[str] | None = None  # read once, for the first prompt that needs them
     for source, text in representative_prompts(kind, row, entries, position):

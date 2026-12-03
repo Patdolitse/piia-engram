@@ -33,6 +33,7 @@ import pytest
 
 from piia_engram import open_loops
 from piia_engram.core import Engram
+from piia_engram.governance_store import RelationStore
 from piia_engram.hooks import _prompt_match, prompt_recall
 from piia_engram.storage import _project_id
 
@@ -439,6 +440,71 @@ def test_open_items_match_an_entrys_condition(world, monkeypatch, capsys):
 
     assert _lines(_answer(monkeypatch, capsys, project, "继续")) == [
         f"- [approved] lesson {lesson_id}: Reset the session store between runs {NOTE}{EN_ITEM}]"]
+
+
+# ---------------------------------------------------------------------------
+# 5b. through an open item, too: the newer entry of a topic, never a retired one
+# ---------------------------------------------------------------------------
+
+BASE_STALE = "sample services build from the base image registry.sample.example/base/py:3.11-r4"
+BASE_OTHER = "sample containers run as the non-root user app"
+BASE_KEY = ("sample base image is now registry.sample.example/base/py:3.12-r2 ; the r4 images of "
+            "3.11 ship a broken CA bundle and must not be used")
+DOCKERFILE_STEP = "Write a Dockerfile for this service using our standard base image."
+
+
+def _base_image_world(eng: Engram, project: str) -> tuple[str, str]:
+    """An old base image whose condition is the open step, and the current one; no link between them."""
+    stale = _approved(eng, project, BASE_STALE, detail="Standard base image for all services.",
+                      applies_when=DOCKERFILE_STEP)
+    _approved(eng, project, BASE_OTHER, detail="Security baseline.")
+    key = _approved(eng, project, BASE_KEY, detail="Use py:3.12-r2 for every new Dockerfile.")
+    _checkpoint(eng, project, current_focus=DOCKERFILE_STEP, next_actions=[DOCKERFILE_STEP])
+    return stale, key
+
+
+def test_through_an_open_item_the_newer_entry_of_the_topic_is_named(world, monkeypatch, capsys):
+    eng, project = world
+    stale, key = _base_image_world(eng, project)
+    # the old entry passes the gate on its condition, the newer one does not on its own
+    candidates = prompt_recall._candidates(eng, project)
+    ranked = _prompt_match.rank(DOCKERFILE_STEP, [(c["head"], c["body"]) for c in candidates])
+    assert [candidates[i]["id"] for i, _score in ranked] == [stale]
+
+    lines = _lines(_answer(monkeypatch, capsys, project, "继续"))
+
+    assert lines == [f"- [approved] lesson {key}: {BASE_KEY} {NOTE}{DOCKERFILE_STEP}]"]
+    # the same entry the hook names when the step itself is the prompt
+    assert [item["id"] for item in prompt_recall.select(eng, DOCKERFILE_STEP, project, [])] == [key]
+
+
+SIGNING_STEP = "Sign the mobile release build"
+OLD_SIGNING = "Release builds sign with the old hardware token"
+NEW_SIGNING = "Mobile release signing now uses the cloud key service"
+
+
+@pytest.mark.parametrize("retire", ["supersedes_edge", "outdated"])
+def test_a_replaced_or_outdated_entry_never_comes_from_an_open_item(world, monkeypatch, capsys, retire):
+    """The retired entry matches the open step best; its replacement has another title (another topic)."""
+    eng, project = world
+    _fillers(eng, project)
+    old = _approved(eng, project, OLD_SIGNING, applies_when="when the mobile release build is signed")
+    new = _approved(eng, project, NEW_SIGNING)
+    _checkpoint(eng, project, current_focus=SIGNING_STEP, next_actions=[SIGNING_STEP])
+    if retire == "supersedes_edge":
+        RelationStore(eng.root).add_relation(new, "supersedes", old)
+    else:
+        path = eng._knowledge_dir / "lessons.json"
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        for row in rows:
+            if row["id"] == old:
+                row["status"] = "outdated"
+        path.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    lines = _lines(_answer(monkeypatch, capsys, project, "继续"))
+
+    assert [re.match(r"- \[approved\] lesson (\S+):", line).group(1) for line in lines] == [new]
+    assert lines == [f"- [approved] lesson {new}: {NEW_SIGNING} {NOTE}{SIGNING_STEP}]"]
 
 
 # ---------------------------------------------------------------------------

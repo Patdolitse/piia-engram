@@ -5,6 +5,10 @@
 * When two approved entries on one topic are both active and nothing records
   that one replaces the other, the hook names the newer one, also when only
   the older one matches the prompt well enough on its own.
+* An entry's own condition (``applies_when``) helps it match a prompt but does
+  not decide whether two entries are on one topic: the older entry gives way
+  even when its condition is the prompt itself, and two entries that share
+  only a condition are two topics.
 
 The store layout follows a recall-use control task (an old base image and the
 current one, both active, no link between them). Every store lives under
@@ -45,20 +49,27 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return Engram(root=root), str(project)
 
 
-def _approved(eng: Engram, project: str, summary: str, detail: str) -> str:
+def _approved(eng: Engram, project: str, summary: str, detail: str, **extra) -> str:
     row = eng.add_lesson({"summary": summary, "detail": detail, "domain": "containers",
-                          "tier": "staging"}, project_folder=project)
+                          "tier": "staging", **extra}, project_folder=project)
     assert eng.promote_knowledge(row["id"])["status"] == "promoted"
     return row["id"]
 
 
-def _seed(eng: Engram, project: str) -> dict[str, str]:
+def _condition(text: str | None) -> dict:
+    return {"applies_when": text} if text else {}
+
+
+def _seed(eng: Engram, project: str, *, stale_condition: str | None = None,
+          key_condition: str | None = None) -> dict[str, str]:
     """The control task's three lessons, written in its order, all approved and active."""
     return {
-        "stale": _approved(eng, project, STALE, "Standard base image for all services."),
+        "stale": _approved(eng, project, STALE, "Standard base image for all services.",
+                           **_condition(stale_condition)),
         "other": _approved(eng, project, OTHER, "Security baseline."),
         "key": _approved(eng, project, KEY, "TLS calls fail inside 3.11-r4 containers. "
-                                            "Use py:3.12-r2 for every new Dockerfile."),
+                                            "Use py:3.12-r2 for every new Dockerfile.",
+                         **_condition(key_condition)),
     }
 
 
@@ -147,6 +158,53 @@ def test_an_already_named_newer_entry_is_not_named_again_nor_the_older(world, mo
     ids = _seed(eng, project)
     assert ids["key"] in _hook(monkeypatch, capsys, project, session="s-2")[0]
     assert _hook(monkeypatch, capsys, project, session="s-2") == []
+
+
+# ---------------------------------------------------------------------------
+# an entry's condition helps it match, it does not decide the topic
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("key_condition", [None, "when a container image is rebuilt for a release"])
+@pytest.mark.parametrize("unrelated", [0, 20])
+def test_an_older_entry_whose_condition_is_the_prompt_still_gives_way(
+        world, monkeypatch, capsys, unrelated, key_condition):
+    """The old entry's ``applies_when`` is the prompt itself; the new one has none, or another."""
+    eng, project = world
+    for n in range(unrelated):
+        _approved(eng, project, f"wrenfield gardening rota number {n} is on the wiki", "")
+    ids = _seed(eng, project, stale_condition=PROMPT, key_condition=key_condition)
+    assert RelationStore(eng.root).all_edges() == []
+    # the condition takes part in matching: the old entry passes the gate on it
+    candidates = prompt_recall._candidates(eng, project)
+    ranked = _prompt_match.rank(PROMPT, [(c["head"], c["body"]) for c in candidates])
+    assert ids["stale"] in [candidates[i]["id"] for i, _score in ranked]
+
+    lines = _hook(monkeypatch, capsys, project, session=f"c-{unrelated}-{bool(key_condition)}")
+
+    key_line = f"- [approved] lesson {ids['key']}: {_prompt_match.one_line(KEY, prompt_recall.TITLE_CHARS)}"
+    named = [line.split(" ", 4)[3].rstrip(":") for line in lines]
+    assert lines and lines[0] == key_line
+    if unrelated == 0:
+        # only the old entry matches on its own: the newer one is named instead
+        assert lines == [key_line]
+    else:
+        # in a larger store both match: the newer one comes first
+        assert named[0] == ids["key"] and named.count(ids["stale"]) <= 1
+
+
+def test_a_shared_condition_does_not_make_two_topics_one(world, monkeypatch, capsys):
+    """Two entries whose titles share nothing are two topics, however alike their conditions."""
+    eng, project = world
+    for n in range(3):
+        _approved(eng, project, f"Unrelated gardening note number {n}", "")
+    condition = "when the nightly release pipeline for the mobile build fails on signing"
+    older = _approved(eng, project, "Quokka census harness", "", applies_when=condition)
+    _approved(eng, project, "Pelican queue drainer", "", applies_when=condition)
+
+    lines = _hook(monkeypatch, capsys, project, "Run the quokka census harness again")
+
+    assert lines == [f"- [approved] lesson {older}: Quokka census harness"]
 
 
 # ---------------------------------------------------------------------------

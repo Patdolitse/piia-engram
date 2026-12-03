@@ -24,6 +24,8 @@ Same topic
     weighted by their rarity among all headlines, are at least
     ``SAME_TOPIC_SHARE`` present in the newer one, with at least
     ``SAME_TOPIC_MIN_SHARED`` shared words that are not in every headline.
+    Where an entry's matching headline carries more than its topic (a
+    condition), :class:`Entries` is given the topic headline for this check.
 Open items
     Whether a prompt is answered from the project's open handoff items as well
     (:func:`wants_open_items`): it plainly picks up earlier work (a phrase of
@@ -144,10 +146,18 @@ class Entries:
     open item; the review preview ranks a few prompts. Each entry is tokenized
     once, at the first query that passes the word gate, so a query too short to
     match anything costs nothing.
+
+    ``topics``: per entry, the headline the same-topic check compares, when it
+    is not the matching headline (a lesson's or decision's condition helps it
+    match a prompt but does not make it another topic). A topic equal to its
+    headline reuses the headline's tokens.
     """
 
-    def __init__(self, entries: Sequence[tuple[str, str]]):
+    def __init__(self, entries: Sequence[tuple[str, str]], topics: Sequence[str] | None = None):
         self._entries = list(entries)
+        self._topic_texts = list(topics) if topics is not None else None
+        if self._topic_texts is not None and len(self._topic_texts) != len(self._entries):
+            raise ValueError("one topic per entry")
         self._tokenized: tuple[list[dict[str, float]], list[dict[str, float]]] | None = None
         self._topics: "SameTopic | None" = None
 
@@ -163,9 +173,17 @@ class Entries:
         return self._tokenized
 
     def same_topic(self) -> "SameTopic":
-        """The same-topic check over these headlines, built once."""
+        """The same-topic check over the topics (else the headlines), built once."""
         if self._topics is None:
-            self._topics = SameTopic((), tokenized=self.tokenized()[0])
+            heads = self.tokenized()[0]
+            if self._topic_texts is None:
+                topic_tokens = heads
+            else:
+                topic_tokens = [
+                    heads[i] if topic == (head or "") else tokens(topic or "")
+                    for i, ((head, _body), topic) in enumerate(zip(self._entries, self._topic_texts))
+                ]
+            self._topics = SameTopic((), tokenized=topic_tokens)
         return self._topics
 
     def rank(self, prompt: str) -> list[tuple[int, float]]:

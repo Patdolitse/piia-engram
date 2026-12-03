@@ -273,12 +273,14 @@ def test_a_better_match_takes_the_only_place(world, monkeypatch):
 
 def test_a_newer_entry_on_the_same_topic_is_named_instead(world):
     eng, project = world
-    # As in the recall-use control task: only the old base-image entry matches
-    # the prompt (here: the title's distinctive words) on its own; the hook
-    # names the newer entry on that topic instead.
+    # The recall-use control task: only the old base-image entry matches the
+    # prompt (its condition, or the title's distinctive words) on its own; the
+    # hook names the newer entry on that topic instead. The old entry's
+    # condition helps it match but does not make it another topic.
     stale = _pending(eng, project, "lesson",
                      "sample services build from the base image registry.sample.example/base/py:3.11-r4",
-                     detail="Standard base image for all services.")
+                     detail="Standard base image for all services.",
+                     applies_when="Write a Dockerfile for this service using our standard base image.")
     _approved(eng, project, "lesson", "sample containers run as the non-root user app")
     key = _approved(eng, project, "lesson",
                     "sample base image is now registry.sample.example/base/py:3.12-r2 ; the r4 images of "
@@ -286,13 +288,16 @@ def test_a_newer_entry_on_the_same_topic_is_named_instead(world):
                     detail="Use py:3.12-r2 for every new Dockerfile.")
 
     result = _preview(eng, "lesson", stale)
+    condition = _hook_item(result, "applies_when")
     keywords = _hook_item(result, "keywords")
 
-    assert keywords["listed"] is False and keywords["reason"] == "newer_same_topic"
-    assert [ref["id"] for ref in keywords["instead"]] == [key]
+    for item in (condition, keywords):
+        assert item["listed"] is False and item["reason"] == "newer_same_topic"
+        assert [ref["id"] for ref in item["instead"]] == [key]
     title = _hook_item(result, "title")
     assert title["listed"] is True and [ref["id"] for ref in title["ahead"]] == [key]
     eng.promote_knowledge(stale)
+    assert _named_by_the_real_hook(eng, project, condition["prompt"]) == [key]
     assert _named_by_the_real_hook(eng, project, keywords["prompt"]) == [key]
     assert _named_by_the_real_hook(eng, project, title["prompt"]) == [key, stale]
 

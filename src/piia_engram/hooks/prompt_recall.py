@@ -15,15 +15,20 @@ that newer entry when the newer one does not match on its own, so the hook
 does not point at the older entry alone; when both match, the newer one is
 named first.
 Superseded, archived, outdated or deprecated entries are never candidates.
-An entry's own condition (``applies_when``) counts as part of its headline.
+An entry's own condition (``applies_when``) counts as part of its headline
+when it is matched against a prompt, not when two entries are compared for
+the same topic (``topic``: the headline without the condition), so an older
+entry with a condition still gives way to a newer one on its topic.
 
 Open items as a second cue: when the prompt is short or plainly picks up
 earlier work (``_prompt_match.wants_open_items``), the project's open handoff
 items (focus, next steps, blockers; the resume brief's own, closed ones left
 out) are matched like prompts, and at most ``MAX_OPEN_ITEM_ENTRIES`` approved
 lessons or decisions found that way follow the prompt's own matches, still
-``MAX_ITEMS`` lines at most. Such a line names the item it relates to. A
-specific prompt never reads the open items.
+``MAX_ITEMS`` lines at most. Such a line names the item it relates to. Other
+prompts do not read the open items; whether a prompt picks up earlier work is
+judged from words near its start, so a longer prompt that opens with one
+("resume", "continue", ...) reads them too.
 
 An entry is named at most once per session. The ids already named are kept in
 ``<ENGRAM_DIR>/logs/prompt_recall/<hash of the session id>.json``; every run is
@@ -256,10 +261,13 @@ def _revised_at(row: dict) -> str:
 def _candidates(eng, project_folder: str, *, visible=None, replace=None, rows=None) -> list[dict]:
     """Owner-reviewed, current entries visible for the project, newest first.
 
-    Each is ``kind, id, title, head, body, when``. Newest first means by
+    Each is ``kind, id, title, head, topic, body, when``. Newest first means by
     :func:`_revised_at`, then by the later position in the store file. The
     headline (``head``) of a lesson or decision includes its own condition
-    (``applies_when``), the way a playbook's includes its triggers.
+    (``applies_when``), the way a playbook's includes its triggers; ``topic``,
+    what the same-topic check compares, is the headline without the condition
+    (a lesson's summary, a decision's title and question; a playbook's
+    headline).
 
     "Approved" is the resume brief's test (``recall_policy.is_owner_reviewed``):
     trusted and carrying a trace of the Owner's review. A store where nothing
@@ -291,13 +299,14 @@ def _candidates(eng, project_folder: str, *, visible=None, replace=None, rows=No
             condition = condition if isinstance(condition, str) and not _unreadable(condition) else ""
             if kind == "lesson":
                 title = _text(row.get("summary"))
-                head, body = _text(title, condition), _text(row.get("detail"))
+                topic, body = title, _text(row.get("detail"))
             else:
                 title = _text(row.get("title")) or _text(row.get("question"))
-                head = _text(row.get("title"), row.get("question"), condition)
+                topic = _text(row.get("title"), row.get("question"))
                 body = _text(row.get("choice"), row.get("reasoning"), row.get("detail"))
             if title and not _unreadable(title):
-                found.append({"kind": kind, "id": row["id"], "title": title, "head": head, "body": body,
+                found.append({"kind": kind, "id": row["id"], "title": title,
+                              "head": _text(topic, condition), "topic": topic, "body": body,
                               "when": _revised_at(row)})
     for row in eng._read_playbook_index():
         if not isinstance(row, dict) or not isinstance(row.get("id"), str):
@@ -306,9 +315,10 @@ def _candidates(eng, project_folder: str, *, visible=None, replace=None, rows=No
             continue
         title = _text(row.get("title"))
         if title and not _unreadable(title):
+            head = _text(title, row.get("triggers"))
             found.append({
                 "kind": "playbook", "id": row["id"], "title": title,
-                "head": _text(title, row.get("triggers")), "body": _text(row.get("domain")),
+                "head": head, "topic": head, "body": _text(row.get("domain")),
                 "when": _revised_at(row),
             })
     order = sorted(range(len(found)), key=lambda i: (found[i]["when"], i), reverse=True)
@@ -350,12 +360,10 @@ def select(eng, prompt: str, project_folder: str, already_named: list[str], *,
 
 def _select(eng, prompt: str, project_folder: str, already_named: list[str],
             deadline: float | None = None) -> list[dict]:
-    from . import _prompt_match
-
     candidates = _candidates(eng, project_folder)
     if not candidates:
         return []
-    entries = _prompt_match.Entries([(item["head"], item["body"]) for item in candidates])
+    entries = entries_of(candidates)
     _ranked, order = _order(prompt, candidates, entries=entries)
     chosen = _choose(eng, candidates, order, project_folder, already_named)
     room = min(MAX_OPEN_ITEM_ENTRIES, MAX_ITEMS - len(chosen))
@@ -373,18 +381,30 @@ def reads_open_items(prompt: str, project_folder: str) -> bool:
     return bool((project_folder or "").strip()) and _prompt_match.wants_open_items(prompt)
 
 
+def entries_of(candidates: list[dict]):
+    """The candidates for matching: headline (with condition) and body; topic for the same-topic check.
+
+    The prompt, its open items and the review preview all go through this, so
+    a condition helps an entry match everywhere and decides its topic nowhere.
+    """
+    from . import _prompt_match
+
+    return _prompt_match.Entries([(item["head"], item["body"]) for item in candidates],
+                                 topics=[item.get("topic", item["head"]) for item in candidates])
+
+
 def _order(prompt: str, candidates: list[dict], *, entries=None, topics=None) -> tuple[list, list[int]]:
     """(entries that pass the gate with their scores, positions in the order they are named).
 
     A newer entry of the same topic comes before, or instead of, an older one.
-    ``entries`` / ``topics``: the candidates already tokenized, so several
-    queries (the prompt and its open items, or the review preview's prompts)
-    share one tokenization and one same-topic check.
+    ``entries`` / ``topics``: the candidates already tokenized (:func:`entries_of`),
+    so several queries (the prompt and its open items, or the review preview's
+    prompts) share one tokenization and one same-topic check.
     """
     from . import _prompt_match
 
     if entries is None:
-        entries = _prompt_match.Entries([(item["head"], item["body"]) for item in candidates])
+        entries = entries_of(candidates)
     ranked = _prompt_match.rank(prompt, entries)
     if ranked and topics is None:
         topics = entries.same_topic()
@@ -471,10 +491,11 @@ def _from_open_items(eng, project_folder: str, candidates: list[dict], entries,
 
 
 def _newer_on_topic(candidates: list[dict], topics, position: int) -> int | None:
-    """The newest lesson or decision of the same kind whose headline covers this one, or None.
+    """The newest lesson or decision of the same kind whose topic covers this one's, or None.
 
     ``candidates`` is newest first, so a newer entry has a smaller position.
-    Playbooks are never replaced this way.
+    ``topics``: the same-topic check of :func:`entries_of` (topics, not the
+    headlines with their conditions). Playbooks are never replaced this way.
     """
     kind = candidates[position]["kind"]
     if kind == "playbook" or topics is None:
