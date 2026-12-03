@@ -393,8 +393,8 @@ class KnowledgeOpsMixin:
         return plan
 
     _HISTORY_BODY_FIELDS: dict[str, tuple[str, ...]] = {
-        "lesson": ("summary", "detail", "domain"),
-        "decision": ("title", "question", "choice", "reasoning", "alternatives"),
+        "lesson": ("summary", "detail", "domain", "applies_when"),
+        "decision": ("title", "question", "choice", "reasoning", "alternatives", "applies_when"),
         "playbook": (
             "title", "description", "triggers", "domain", "steps",
             "preconditions", "pitfalls", "outcome", "parameters",

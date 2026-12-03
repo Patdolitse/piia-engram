@@ -78,6 +78,15 @@ def _supersede_refusal(kind: str, content, expected) -> dict | None:
     )
 
 
+def _applies_when_refusal(content) -> dict | None:
+    """Refuse a payload whose ``applies_when`` cannot be stored (nothing written), else None."""
+    if not isinstance(content, dict):
+        return None
+    from piia_engram import applies_when as _applies_when
+
+    return _applies_when.prepare(content)
+
+
 def _guarded_add(kind: str, content: dict, expected, add, *args, **kwargs):
     """Validate and persist a replacement under the shared knowledge lock."""
     def _call():
@@ -212,7 +221,9 @@ async def memory_store(
             - lesson: {"summary": "...", "detail": "...", "domain": "..."}
             - decision: {"question": "...", "choice": "...", "reasoning": "..."}
             - playbook: {"title": "...", "triggers": "...", "steps_json": "[...]"}
+            lesson / decision 可加 "applies_when"：一句话说明这条在什么情况下适用（可选，最多 200 字符）。
             Content JSON string (required in single mode). Schema varies by kind (see above).
+            A lesson or decision may add "applies_when": one short sentence saying in which situation it applies (optional, at most 200 characters).
         source_tool: 调用来源工具（可选），如 'claude_code', 'cursor'。 / Source tool (optional).
         items_json: 条目 JSON 数组；给了就走批量写入（一次导入多条 lesson/decision）。 / JSON array of items; when provided, batch-writes multiple lessons/decisions in one call.
         allow_similar_new: 单条 lesson/playbook：内容相似但不相同、确属新条目时设为 true（可选，默认 false）；不能绕过完全相同内容的拒绝。 / Single lesson/playbook: set true when similar but not identical content is genuinely new (optional, default false); it cannot bypass the refusal of identical content.
@@ -253,7 +264,7 @@ async def memory_store(
 
         def _batch_refusal():
             for index, (_item, expected) in enumerate(zip(items, expected_versions)):
-                refusal = _supersede_refusal(kind or "lesson", _item, expected)
+                refusal = _applies_when_refusal(_item) or _supersede_refusal(kind or "lesson", _item, expected)
                 if refusal is not None:
                     return {**refusal, "item_index": index}
             return None
@@ -345,7 +356,8 @@ async def memory_store(
         S._track("memory_store", success=False)
         return "kind 不能为空。可用: lesson, decision, playbook"
 
-    early = _supersede_refusal(kind, content, supersede_version)
+    early = (_applies_when_refusal(content) if kind in ("lesson", "decision") else None) \
+        or _supersede_refusal(kind, content, supersede_version)
     if early is not None:
         return S._json(early)
     if not _is_user_confirmed(user_confirmed):
@@ -423,6 +435,7 @@ async def add_lesson(
     user_confirmed: bool = False,
     supersedes: str = "",
     supersedes_expected_version: int | None = None,
+    applies_when: str = "",
 ) -> str:
     """记录单条经验教训（你已经知道要记什么）。 / Record one lesson learned when you already know what to save.
 
@@ -447,6 +460,7 @@ async def add_lesson(
         allow_similar_new: 摘要相似但不相同、确属新条目时设为 true：按相关条目写入并互链，而不是作为重复候选进入待审（可选，默认 false）。不能绕过完全相同（规范化后）内容的拒绝；该拒绝会指向已有条目并给出修订方式。 / Set true when a similar but not identical summary is genuinely a NEW fact: it is stored linked as related instead of queued for review as a duplicate candidate (optional, default false). It cannot bypass the refusal of identical content (after normalization); that refusal names the existing entry and how to revise it.
         supersedes: 本条修订的已有 lesson ID（可选）。修订提案总是进入待审，主人批准后旧条目才被取代；被主人钉住的条目只能这样修订。 / ID of the existing lesson this one revises (optional). A revision is always a proposal that waits for the Owner; the old lesson is superseded only on approval. An Owner-pinned lesson can only be revised this way.
         supersedes_expected_version: 填写 supersedes 时必填：旧条目的当前版本号。缺失 → version_required，不匹配 → version_conflict，均零写入。 / Required with supersedes: the old lesson's current version. Missing -> version_required; mismatch -> version_conflict; both write nothing.
+        applies_when: 这条经验在什么情况下适用，一句话（可选，最多 200 字符）；只在特定情况下成立的经验请填写。 / In which situation this lesson applies, one short sentence (optional, at most 200 characters); fill it in when the lesson only holds in a particular situation.
     """
     # a4: write-path governance gate
     refusal = S._gov_rt.maybe_refuse_write(S._get_engram().root, tool="add_lesson")
@@ -469,11 +483,13 @@ async def add_lesson(
         lesson["project_folder"] = effective_project
     if supersedes:
         lesson["supersedes"] = supersedes
+    if applies_when:
+        lesson["applies_when"] = applies_when
     S._attach_provenance(
         lesson, source_agent=source_agent, run_id=run_id,
         last_validated_at=last_validated_at,
     )
-    early = _supersede_refusal("lesson", lesson, supersedes_expected_version)
+    early = _applies_when_refusal(lesson) or _supersede_refusal("lesson", lesson, supersedes_expected_version)
     if early is not None:
         S._track("add_lesson", success=False)
         return S._json(early)
@@ -521,6 +537,7 @@ async def add_decision(
     last_validated_at: str = "",
     user_confirmed: bool = False,
     supersedes_expected_version: int | None = None,
+    applies_when: str = "",
 ) -> str:
     """记录单条关键决策（用户明确选了某个方案）。 / Record one key decision when the user explicitly chose an option.
 
@@ -554,6 +571,7 @@ async def add_decision(
         source_agent: 产生/校验此决策的 agent 身份（可选）。 / Agent identity that produced or validated this decision (optional).
         run_id: 产生此决策的工作流/会话运行 ID（可选）。 / Workflow/session run id that produced this decision (optional).
         last_validated_at: 最近确认此决策仍然成立的 ISO-8601 时间（可选）。 / ISO-8601 time this decision was last confirmed to still hold (optional).
+        applies_when: 这条决策在什么情况下适用，一句话（可选，最多 200 字符）；只针对特定情况的决策请填写。 / In which situation this decision applies, one short sentence (optional, at most 200 characters); fill it in when the decision only covers a particular situation.
     """
     # a4: write-path governance gate
     refusal = S._gov_rt.maybe_refuse_write(S._get_engram().root, tool="add_decision")
@@ -576,11 +594,13 @@ async def add_decision(
         decision["domain"] = domain
     if supersedes:
         decision["supersedes"] = supersedes
+    if applies_when:
+        decision["applies_when"] = applies_when
     S._attach_provenance(
         decision, source_agent=source_agent, run_id=run_id,
         last_validated_at=last_validated_at,
     )
-    early = _supersede_refusal("decision", decision, supersedes_expected_version)
+    early = _applies_when_refusal(decision) or _supersede_refusal("decision", decision, supersedes_expected_version)
     if early is not None:
         S._track("add_decision", success=False)
         return S._json(early)

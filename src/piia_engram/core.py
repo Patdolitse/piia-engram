@@ -17,6 +17,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+from . import applies_when as _applies_when
 from . import capacity as _capacity
 from .storage import ReadOnlyStoreError
 from . import strict_mode as _strict_mode
@@ -1234,7 +1235,8 @@ class Engram(
 
     @staticmethod
     def _entry_risk_text(entry: dict) -> str:
-        fields = ("summary", "detail", "question", "choice", "reasoning", "title", "description")
+        fields = ("summary", "detail", "question", "choice", "reasoning", "title", "description",
+                  _applies_when.FIELD)
         return "\n".join(str(entry.get(key) or "") for key in fields)
 
     def _assess_memory_risk(self, entry: dict) -> dict[str, Any]:
@@ -1726,6 +1728,20 @@ class Engram(
         if not new_question or not old_question:
             return True
         return self._bigram_similarity(new_question, old_question) >= SIMILARITY_DUPLICATE_THRESHOLD
+
+    def _scopes_clearly_differ(self, new_row: dict, existing: dict) -> bool:
+        """Whether two entries plainly apply to different situations.
+
+        Read from their own fields only (project scope, ``applies_when``,
+        topical domain labels). False whenever that cannot be told.
+        """
+        return _applies_when.scopes_clearly_differ(
+            new_row,
+            existing,
+            same_project=self._entries_share_project_scope,
+            similarity=self._bigram_similarity,
+            same_text_at=SIMILARITY_DUPLICATE_THRESHOLD,
+        )
 
     def _supersede_target_row(
         self, new_row: dict, target_id: str, active: list[dict] | None = None
@@ -2454,6 +2470,9 @@ class Engram(
         _dedup_review.strip_caller_fields(new_lesson)
 
         new_lesson = self._repair_incoming_text(new_lesson)
+        applies_refusal = _applies_when.prepare(new_lesson)
+        if applies_refusal is not None:
+            return applies_refusal
         new_lesson["timestamp"] = new_lesson.get("timestamp") or _now_iso()
         new_lesson = self._ensure_fields(new_lesson, "lesson")
         self._avoid_archived_id(new_lesson, "lesson")
@@ -2540,7 +2559,8 @@ class Engram(
                     domain_differs = (best_match.get("domain") or "") != (
                         new_lesson.get("domain") or ""
                     )
-                    likely_revision = bool(detail_differs or domain_differs)
+                    applies_differs = _applies_when.text_of(best_match) != _applies_when.text_of(new_lesson)
+                    likely_revision = bool(detail_differs or domain_differs or applies_differs)
                     result = {
                         "status": "duplicate",
                         "similarity": round(best_sim, 2),
@@ -2855,8 +2875,11 @@ class Engram(
         invalid_status = self._invalid_status_error(lesson_id, updates)
         if invalid_status:
             return invalid_status
-        allowed_fields = {"summary", "detail", "domain", "status", "tier"}
-        content_fields = {"summary", "detail", "domain"}
+        applies_refusal = _applies_when.prepare_update(updates, item_id=lesson_id)
+        if applies_refusal is not None:
+            return applies_refusal
+        allowed_fields = {"summary", "detail", "domain", "status", "tier", _applies_when.FIELD}
+        content_fields = {"summary", "detail", "domain", _applies_when.FIELD}
         valid_tiers = {"staging", "verified", "archived"}
         result_box: dict[str, Any] = {}
 
@@ -2910,6 +2933,12 @@ class Engram(
                         if value != old_tier:
                             tier_changed = True
                             new_tier = value
+                    if key == _applies_when.FIELD and not value:
+                        # an empty value clears the condition; no empty key is kept
+                        if lesson.get(key):
+                            any_changed = content_changed = True
+                        lesson.pop(key, None)
+                        continue
                     if value != lesson.get(key):
                         any_changed = True
                         if key in content_fields:
@@ -3040,6 +3069,9 @@ class Engram(
         _dedup_review.strip_caller_fields(new_decision)
 
         new_decision = self._repair_incoming_text(new_decision)
+        applies_refusal = _applies_when.prepare(new_decision)
+        if applies_refusal is not None:
+            return applies_refusal
         # Sanitize project field regardless of input path (dict or kwargs)
         if new_decision.get("project"):
             new_decision["project"] = self._sanitize_project(new_decision["project"])
@@ -3109,6 +3141,7 @@ class Engram(
             # Track whether the new decision should auto-supersede the best match.
             # Set when same question + different choice (a decision revision).
             auto_supersedes_target: str | None = None
+            inferred_row: dict | None = None
 
             if exact_match is not None:
                 result_box["result"] = {
@@ -3144,6 +3177,7 @@ class Engram(
                 # also state a question: the questions must match as well.
                 if choices_differ and self._same_decision_question(new_decision, best_match):
                     auto_supersedes_target = best_match.get("id")
+                    inferred_row = best_match
 
             # A same-question decision that this batch just moved to the archive
             # is no longer in the active list; this one revises it all the same.
@@ -3151,6 +3185,24 @@ class Engram(
                 archived_prior = self._batch_archived_revision(new_decision)
                 if archived_prior is not None:
                     auto_supersedes_target = archived_prior.get("id")
+                    inferred_row = archived_prior
+
+            # Same question, other choice, but the two plainly apply to
+            # different situations: they stand side by side. No replacement is
+            # inferred; they are linked as related (below, or here for a row
+            # that is no longer in the active list). A target the caller named
+            # in ``supersedes`` is not touched by this.
+            if (
+                auto_supersedes_target
+                and inferred_row is not None
+                and not new_decision.get("supersedes")
+                and self._scopes_clearly_differ(new_decision, inferred_row)
+            ):
+                kept_id = str(auto_supersedes_target)
+                auto_supersedes_target = None
+                if kept_id != new_decision.get("id") and kept_id not in new_decision.get("related_ids", []):
+                    new_decision.setdefault("related_ids", []).append(kept_id)
+                result_box["kept_alongside"] = kept_id
 
             if best_sim >= SIMILARITY_THRESHOLD and best_match:
                 new_id = new_decision.get("id", "")
@@ -3228,6 +3280,8 @@ class Engram(
                                         "replay_experience_import_refused"):
                 return result
             _gate_note = result_box.get("gate_note", _gate_note)
+            if result_box.get("kept_alongside"):
+                _gate_note = f"{_gate_note}; kept alongside {result_box['kept_alongside']} (applies to another situation)"
             title = new_decision.get("question", "") or new_decision.get("title", "")
             if _audit_metadata_only:
                 self._audit.log(
@@ -3358,6 +3412,9 @@ class Engram(
         invalid_status = self._invalid_status_error(decision_id, updates)
         if invalid_status:
             return invalid_status
+        applies_refusal = _applies_when.prepare_update(updates, item_id=decision_id)
+        if applies_refusal is not None:
+            return applies_refusal
         allowed_fields = {
             "title",
             "question",
@@ -3367,8 +3424,9 @@ class Engram(
             "status",
             "project",
             "tier",
+            _applies_when.FIELD,
         }
-        content_fields = {"title", "question", "choice", "reasoning", "alternatives"}
+        content_fields = {"title", "question", "choice", "reasoning", "alternatives", _applies_when.FIELD}
         valid_tiers = {"staging", "verified", "archived"}
         result_box: dict[str, Any] = {}
 
@@ -3422,6 +3480,12 @@ class Engram(
                         if value != old_tier:
                             tier_changed = True
                             new_tier = value
+                    if key == _applies_when.FIELD and not value:
+                        # an empty value clears the condition; no empty key is kept
+                        if decision.get(key):
+                            any_changed = content_changed = True
+                        decision.pop(key, None)
+                        continue
                     if value != decision.get(key):
                         any_changed = True
                         if key in content_fields:

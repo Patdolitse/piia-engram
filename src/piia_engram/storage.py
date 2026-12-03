@@ -211,6 +211,7 @@ FIELD_WEIGHTS: dict[str, float] = {
     "purpose": 2.0,
     "description": 2.0,
     "detail": 1.5,
+    "applies_when": 1.5,
     "choice": 1.0,
     "reasoning": 1.0,
     "category": 0.8,

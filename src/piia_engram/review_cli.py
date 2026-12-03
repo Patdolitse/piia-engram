@@ -204,6 +204,7 @@ def supersede_target_info(eng, row: dict) -> dict | None:
         kind, target = eng._find_item_by_id(target_id)
     except Exception:
         kind, target = "", None
+    applies_when = clean(target.get("applies_when") or "") if isinstance(target, dict) else ""
     if not isinstance(target, dict):
         kind, claim = "", ""
     elif kind == "decision":
@@ -211,12 +212,15 @@ def supersede_target_info(eng, row: dict) -> dict | None:
                       f" -> {target.get('choice') or ''}")
     else:
         claim = clean(target.get("summary") or target.get("title") or "")
-    return {
+    info = {
         "id": _dedup_review.safe_id(target_id) or "", "kind": kind or "",
         "found": isinstance(target, dict), "claim": claim,
         "why_proposed": _SUPERSEDE_REASONS.get(str(row.get("approval_reason") or ""), ""),
         "note": _SUPERSEDE_NOTE,
     }
+    if applies_when:
+        info["applies_when"] = applies_when  # only when the target states one
+    return info
 
 
 def supersede_target_lines(eng, row: dict) -> list[str]:
@@ -228,6 +232,8 @@ def supersede_target_lines(eng, row: dict) -> list[str]:
     if info is None:
         return []
     lines = ["would replace: " + (info["claim"] if info["found"] else "(entry not found)")]
+    if info.get("applies_when"):
+        lines.append("target applies when: " + info["applies_when"])
     if info["why_proposed"]:
         lines.append("why proposed: " + info["why_proposed"])
     lines.append(info["note"])
@@ -270,6 +276,9 @@ def _card(n: int, kind: str, row: dict, eng, lookup: dict[str, dict] | None = No
         f"- version: {_row_version(row)}",
         f"- claim: {claim}",
     ]
+    applies_when = _write_provenance.clean_client_text(row.get("applies_when") or "", 240)
+    if applies_when and kind in ("lesson", "decision"):
+        lines.append(f"- applies when: {applies_when}")
     if row.get("pinned") is True:
         lines.append(f"- pinned: yes (since {row.get('pinned_at') or '?'})")
     if detail:

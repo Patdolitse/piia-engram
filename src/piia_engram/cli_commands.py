@@ -426,10 +426,14 @@ def _print_review_item(item_type: str, item: dict, eng=None) -> None:
     if item_type == "decision":
         W._safe_print(f"question: {item.get('question') or item.get('title') or ''}")
         W._safe_print(f"choice: {item.get('choice', '')}")
+        if item.get("applies_when"):
+            W._safe_print(f"applies when: {item.get('applies_when')}")
         if item.get("reasoning"):
             W._safe_print(f"reasoning: {item.get('reasoning')}")
     else:
         W._safe_print(f"summary: {item.get('summary') or item.get('title') or ''}")
+        if item.get("applies_when"):
+            W._safe_print(f"applies when: {item.get('applies_when')}")
         if item.get("detail"):
             W._safe_print(f"detail: {item.get('detail')}")
     from piia_engram.write_provenance import client_card_line

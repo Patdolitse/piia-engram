@@ -95,7 +95,7 @@ def _vec_ddl(dim: int) -> str:
 # Fields concatenated into the FTS document for each entry, in priority
 # order. Mirrors the primary-text logic in retrieval.py so both signals
 # index the same surface.
-_TEXT_FIELDS = ("summary", "title", "question", "choice", "content", "reasoning", "domain")
+_TEXT_FIELDS = ("summary", "title", "question", "choice", "content", "reasoning", "domain", "applies_when")
 
 _WORD_RE = re.compile(r"[A-Za-z0-9_]+|[一-鿿]")
 

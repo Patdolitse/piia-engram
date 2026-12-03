@@ -164,13 +164,14 @@ def _claim_fields(kind: str, row: dict) -> list[tuple[str, Any]]:
                 ("previously absent", ", ".join(row.get("missing_before", [])))]
     if kind == "decision":
         return [("question", row.get("question") or row.get("title")), ("choice", row.get("choice")),
-                ("reasoning", row.get("reasoning"))]
+                ("applies when", row.get("applies_when")), ("reasoning", row.get("reasoning"))]
     if kind == "playbook":
         fields: list[tuple[str, Any]] = [("title", row.get("title")), ("description", row.get("description"))]
         for i, step in enumerate(row.get("steps") or [], 1):
             fields.append((f"step {i}", step.get("action", "") if isinstance(step, dict) else step))
         return fields
-    return [("summary", row.get("summary")), ("detail", row.get("detail"))]
+    return [("summary", row.get("summary")), ("applies when", row.get("applies_when")),
+            ("detail", row.get("detail"))]
 
 
 def _chain_lines(row: dict, edges: list[dict], eng=None) -> list[str]:

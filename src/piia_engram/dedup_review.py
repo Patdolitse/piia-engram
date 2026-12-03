@@ -150,14 +150,15 @@ def _clean(text: Any) -> str:
 def _field_texts(kind: str, row: dict) -> list[tuple[str, str]]:
     if kind == "decision":
         fields = [("question", row.get("question") or row.get("title")), ("choice", row.get("choice")),
-                  ("reasoning", row.get("reasoning"))]
+                  ("applies when", row.get("applies_when")), ("reasoning", row.get("reasoning"))]
     elif kind == "playbook":
         steps = row.get("steps") or []
         fields = [("title", row.get("title")), ("description", row.get("description"))]
         for i, step in enumerate(steps, 1):
             fields.append((f"step {i}", step.get("action", "") if isinstance(step, dict) else step))
     else:
-        fields = [("summary", row.get("summary")), ("detail", row.get("detail"))]
+        fields = [("summary", row.get("summary")), ("applies when", row.get("applies_when")),
+                  ("detail", row.get("detail"))]
     return [(name, str(value)) for name, value in fields if value not in (None, "")]
 
 

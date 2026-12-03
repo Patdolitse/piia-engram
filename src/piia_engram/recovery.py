@@ -15,6 +15,7 @@ from typing import Any
 
 
 _CONTENT_KEYS = {
+    "applies_when",
     "body",
     "choice",
     "content",

@@ -689,6 +689,8 @@ class RetrievalMixin:
                 "timestamp": d.get("timestamp", ""),
                 "status": "superseded" if did in superseded_set else "active",
             }
+            if d.get("applies_when"):
+                row["applies_when"] = d["applies_when"]
             if did in superseded_by:
                 row["superseded_by"] = superseded_by[did]
             if did in archived_rows:

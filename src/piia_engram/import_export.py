@@ -435,7 +435,7 @@ class ImportExportMixin:
                     knowledge["lessons"],
                     section="lessons",
                     key_field="summary",
-                    compare_fields=("detail", "domain", "status", "tier"),
+                    compare_fields=("detail", "domain", "status", "tier", "applies_when"),
                 )
                 summary["lessons"] = lesson_summary
                 conflicts.extend(lesson_conflicts)
@@ -467,6 +467,7 @@ class ImportExportMixin:
                         "project",
                         "status",
                         "tier",
+                        "applies_when",
                     ),
                 )
                 summary["decisions"] = decision_summary
@@ -684,6 +685,10 @@ class ImportExportMixin:
                 "domain": entry.get("domain", ""),
                 "tier": entry.get("tier", ""),
             }
+        # Optional field: hashed only when present, so entries without it
+        # keep the hash they had.
+        if entry.get("applies_when"):
+            fields["applies_when"] = entry.get("applies_when")
         payload = json.dumps(fields, ensure_ascii=False, sort_keys=True)
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 

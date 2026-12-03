@@ -57,6 +57,10 @@ BODY_FIELDS = {
 def content_digest(row: Mapping[str, Any], kind: str) -> str:
     """sha256 of the row's normalized body fields."""
     body = {name: row.get(name) for name in BODY_FIELDS[kind]}
+    # Optional body field: part of the digest only when the row has it, so
+    # the digest of every row without it stays what it was.
+    if row.get("applies_when"):
+        body["applies_when"] = row.get("applies_when")
     text = json.dumps(body, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 

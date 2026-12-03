@@ -426,8 +426,8 @@ class EncryptionEngine:
 #   - None value → each list item is a bare string to encrypt
 
 CORPUS_CONTENT_FIELDS: dict[str, frozenset[str]] = {
-    "lesson": frozenset({"summary", "detail"}),
-    "decision": frozenset({"question", "choice", "reasoning"}),
+    "lesson": frozenset({"summary", "detail", "applies_when"}),
+    "decision": frozenset({"question", "choice", "reasoning", "applies_when"}),
     "playbook": frozenset({"title", "description", "outcome"}),
 }
 
