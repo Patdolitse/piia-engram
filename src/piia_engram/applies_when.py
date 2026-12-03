@@ -12,6 +12,10 @@ FIELD = "applies_when"
 MAX_CHARS = 200
 # Entry kinds that carry the field.
 KINDS = ("lesson", "decision")
+# On a decision held for review because it has the same question as an
+# existing decision but applies to another situation: the id of that decision.
+# Written by the write path only; the review card reads it.
+KEPT_ALONGSIDE = "kept_alongside"
 
 
 def clean(value: Any) -> str:
@@ -82,15 +86,6 @@ def _compare_key(text: str) -> str:
     return "".join(kept)
 
 
-def topic_tags(row: Mapping[str, Any]) -> frozenset[str]:
-    """The entry's topical ``domain`` labels (the ``type:`` labels are not topics)."""
-    raw = row.get("domain")
-    if not isinstance(raw, str):
-        return frozenset()
-    tags = (part.strip().casefold() for part in raw.split(","))
-    return frozenset(tag for tag in tags if tag and not tag.startswith("type:"))
-
-
 def scopes_clearly_differ(
     new: Mapping[str, Any],
     old: Mapping[str, Any],
@@ -101,17 +96,16 @@ def scopes_clearly_differ(
 ) -> bool:
     """Whether two entries plainly apply to different situations (structured fields only).
 
-    Checked in this order; the first rule that can decide, decides:
+    Two cases only:
 
     1. different project scope -> differ;
-    2. both state ``applies_when`` -> differ only when the two texts are not
-       the same (after folding case, width, punctuation and spacing) and are
-       less alike than ``same_text_at``; otherwise they do not differ, whatever
-       the domains say;
-    3. both carry topical domain labels with none in common -> differ.
+    2. both state ``applies_when`` and the two texts are not the same (after
+       folding case, width, punctuation and spacing) and are less alike than
+       ``same_text_at`` -> differ.
 
-    Anything else (a field missing on either side, overlapping labels) is
-    "cannot tell" and returns False, so the caller keeps its existing behaviour.
+    Anything else (a condition missing on either side, the same condition) is
+    "cannot tell" and returns False. Topic labels are not read: they are
+    free text the writer chooses.
     """
     if not same_project(new, old):
         return True
@@ -121,7 +115,4 @@ def scopes_clearly_differ(
         if not left or not right or left == right:
             return False
         return similarity(new_when, old_when) < same_text_at
-    new_tags, old_tags = topic_tags(new), topic_tags(old)
-    if new_tags and old_tags and not (new_tags & old_tags):
-        return True
     return False

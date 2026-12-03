@@ -448,6 +448,15 @@ def _print_review_item(item_type: str, item: dict, eng=None) -> None:
         W._safe_print(f"proposes to supersede: {target} (on approval)")
         for line in review_cli.supersede_target_lines(eng, item):
             W._safe_print("  " + line)
+    elif eng is not None and item.get("tier") == "staging" and item.get("kept_alongside"):
+        # Same question as another decision, different situation: keep both.
+        from piia_engram import review_cli
+        from piia_engram.dedup_review import safe_id
+
+        other = safe_id(item.get("kept_alongside")) or "(malformed id)"
+        W._safe_print(f"keeps alongside: {other} (same question, different situation; no replacement)")
+        for line in review_cli.kept_alongside_lines(eng, item):
+            W._safe_print("  " + line)
     _print_review_quality_detail(item)
     _print_review_evidence_detail(item)
 
@@ -641,10 +650,14 @@ def run_review(argv: list[str] | None = None) -> int:
             return 1
         if "--json" in args[2:]:
             replaces = None
+            alongside = None
             if item_type != "identity" and item.get("tier") == "staging":
                 replaces = review_cli.supersede_target_info(eng, item)
-            W._safe_print(json.dumps({"type": item_type, "item": item, "would_replace": replaces},
-                                     ensure_ascii=False, indent=2))
+                alongside = review_cli.kept_alongside_info(eng, item)
+            shown = {"type": item_type, "item": item, "would_replace": replaces}
+            if alongside is not None:
+                shown["keeps_alongside"] = alongside  # only for such a proposal
+            W._safe_print(json.dumps(shown, ensure_ascii=False, indent=2))
             return 0
         _print_review_item(item_type, item, eng)
         return 0

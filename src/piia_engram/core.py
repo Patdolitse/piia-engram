@@ -1732,8 +1732,8 @@ class Engram(
     def _scopes_clearly_differ(self, new_row: dict, existing: dict) -> bool:
         """Whether two entries plainly apply to different situations.
 
-        Read from their own fields only (project scope, ``applies_when``,
-        topical domain labels). False whenever that cannot be told.
+        Read from their own fields only (project scope, ``applies_when``).
+        False whenever that cannot be told.
         """
         return _applies_when.scopes_clearly_differ(
             new_row,
@@ -3067,6 +3067,8 @@ class Engram(
         for _field in _capacity.SYSTEM_FIELDS:
             new_decision.pop(_field, None)
         _dedup_review.strip_caller_fields(new_decision)
+        # Written by the scope check below, never by a caller.
+        new_decision.pop(_applies_when.KEPT_ALONGSIDE, None)
 
         new_decision = self._repair_incoming_text(new_decision)
         applies_refusal = _applies_when.prepare(new_decision)
@@ -3188,10 +3190,14 @@ class Engram(
                     inferred_row = archived_prior
 
             # Same question, other choice, but the two plainly apply to
-            # different situations: they stand side by side. No replacement is
-            # inferred; they are linked as related (below, or here for a row
-            # that is no longer in the active list). A target the caller named
-            # in ``supersedes`` is not touched by this.
+            # different situations: no replacement is inferred (no
+            # pending_supersedes, no edge). The new decision still waits for
+            # the Owner, in every approval mode; its card says which decision
+            # it shares the question with and suggests keeping both. Approving
+            # it keeps both; rejecting it drops it. The two are linked as
+            # related (below, or here for a row that is no longer in the active
+            # list). A target the caller named in ``supersedes`` is not touched
+            # by this.
             if (
                 auto_supersedes_target
                 and inferred_row is not None
@@ -3202,6 +3208,7 @@ class Engram(
                 auto_supersedes_target = None
                 if kept_id != new_decision.get("id") and kept_id not in new_decision.get("related_ids", []):
                     new_decision.setdefault("related_ids", []).append(kept_id)
+                new_decision[_applies_when.KEPT_ALONGSIDE] = kept_id
                 result_box["kept_alongside"] = kept_id
 
             if best_sim >= SIMILARITY_THRESHOLD and best_match:
@@ -3256,6 +3263,11 @@ class Engram(
                 inferred = self._supersede_target_row(new_decision, target, decisions)
                 if inferred is not None and _capacity.pool_of(inferred) == _capacity.POOL_V:
                     self._hold_for_owner(new_decision, "inferred_supersede")
+            # Same question as an existing decision, judged to apply to another
+            # situation: a proposal to keep both, never saved straight away
+            # (this also covers a pinned decision with the same question).
+            if new_decision.get(_applies_when.KEPT_ALONGSIDE) and _capacity.pool_of(new_decision) == _capacity.POOL_V:
+                self._hold_for_owner(new_decision, "scope_differs")
             # Replacing an Owner-pinned decision is always the Owner's call.
             if target and _capacity.pool_of(new_decision) == _capacity.POOL_V:
                 pinned_target = self._supersede_target_row(new_decision, target, decisions)
@@ -3281,7 +3293,8 @@ class Engram(
                 return result
             _gate_note = result_box.get("gate_note", _gate_note)
             if result_box.get("kept_alongside"):
-                _gate_note = f"{_gate_note}; kept alongside {result_box['kept_alongside']} (applies to another situation)"
+                _gate_note = (f"{_gate_note}; same question as {result_box['kept_alongside']}, "
+                              "applies to another situation: held for review to keep both")
             title = new_decision.get("question", "") or new_decision.get("title", "")
             if _audit_metadata_only:
                 self._audit.log(

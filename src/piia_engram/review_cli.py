@@ -240,6 +240,55 @@ def supersede_target_lines(eng, row: dict) -> list[str]:
     return lines
 
 
+_KEPT_ALONGSIDE_JUDGED = ("the choice differs, but the two were judged to apply to different "
+                          "situations, so this one would not replace that decision")
+_KEPT_ALONGSIDE_SUGGESTION = "keep both (approving keeps both decisions; rejecting drops this one)"
+
+
+def kept_alongside_info(eng, row: dict) -> dict | None:
+    """The decision a pending row shares its question with, as data; None when there is none.
+
+    Set on a decision held for review because it has the same question as an
+    existing decision, a different choice, and applies to a different
+    situation. No replacement is proposed.
+    """
+    target_id = str(row.get("kept_alongside") or "") if isinstance(row, dict) else ""
+    if not target_id:
+        return None
+
+    def clean(value: Any) -> str:
+        return _write_provenance.clean_client_text(value, 160)
+
+    try:
+        _kind, target = eng._find_item_by_id(target_id)
+    except Exception:
+        target = None
+    found = isinstance(target, dict)
+    claim = clean(f"{target.get('question') or target.get('title') or ''}"
+                  f" -> {target.get('choice') or ''}") if found else ""
+    info = {
+        "id": _dedup_review.safe_id(target_id) or "", "found": found, "claim": claim,
+        "judged": _KEPT_ALONGSIDE_JUDGED, "suggestion": _KEPT_ALONGSIDE_SUGGESTION,
+    }
+    applies_when = clean(target.get("applies_when") or "") if found else ""
+    if applies_when:
+        info["applies_when"] = applies_when
+    return info
+
+
+def kept_alongside_lines(eng, row: dict) -> list[str]:
+    """Review card lines for a decision that would stand next to one with the same question."""
+    info = kept_alongside_info(eng, row)
+    if info is None:
+        return []
+    lines = ["same question as: " + (info["claim"] if info["found"] else "(entry not found)")]
+    if info.get("applies_when"):
+        lines.append("that decision applies when: " + info["applies_when"])
+    lines.append("judged: " + info["judged"])
+    lines.append("suggested: " + info["suggestion"])
+    return lines
+
+
 def _card(n: int, kind: str, row: dict, eng, lookup: dict[str, dict] | None = None) -> list[str]:
     root = eng.root
     if kind == "identity":
@@ -289,6 +338,10 @@ def _card(n: int, kind: str, row: dict, eng, lookup: dict[str, dict] | None = No
         lines.extend("- " + line for line in supersede_target_lines(eng, row))
         if _target_is_pinned(eng, row.get("pending_supersedes")):
             lines.append("- note: the target is a PINNED entry; approving this replaces it and removes the pin")
+    if row.get("kept_alongside") and not row.get("pending_supersedes"):
+        other = _dedup_review.safe_id(row.get("kept_alongside")) or "(malformed id)"
+        lines.append(f"- relation: KEEP ALONGSIDE {other} (same question, different situation; no replacement)")
+        lines.extend("- " + line for line in kept_alongside_lines(eng, row))
     if kind == "playbook":
         triggers = row.get("triggers") or []
         lines.append(f"- triggers: {', '.join(str(t) for t in triggers[:3])}")

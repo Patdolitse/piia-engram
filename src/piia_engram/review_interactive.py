@@ -183,6 +183,13 @@ def _chain_lines(row: dict, edges: list[dict], eng=None) -> list[str]:
         if eng is not None:
             lines.extend("    " + _one_line(line, 200)[0]
                          for line in _review_cli.supersede_target_lines(eng, row))
+    alongside = _dedup_review.safe_id(row.get("kept_alongside"))
+    if alongside and not pending:
+        lines.append(t(f"  与 {alongside} 问题相同、选择不同，判断为适用范围不同：建议并存（批准则两条并存，否决则丢弃本条）",
+                       f"  keeps alongside: {alongside} (same question, different situation; no replacement)"))
+        if eng is not None:
+            lines.extend("    " + _one_line(line, 200)[0]
+                         for line in _review_cli.kept_alongside_lines(eng, row))
     olds = sorted({_dedup_review.safe_id(e.get("dst")) for e in edges
                    if e.get("rel") == "supersedes" and e.get("src") == item_id} - {""})
     news = sorted({_dedup_review.safe_id(e.get("src")) for e in edges
