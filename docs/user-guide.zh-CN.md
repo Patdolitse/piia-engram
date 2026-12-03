@@ -190,6 +190,11 @@ staged 条目始终在你掌控之中：
   `v` 查看全文、`q` 结束。确认汇总时输入 `y` 才写入；`n`、输入结束或 Ctrl+C 都不写入。
   它与 `engram review apply` 走同一条应用路径，回执相同。没有终端时改用
   `engram review export --out <目录>` 和 `engram review apply <marks.json>`。
+- 对待审的经验或决策，`engram review show <id>` 和交互审核会多一节“影响预览”：批准后
+  它会不会进入所属项目的续接简报（会挤掉哪一条）；用它自己的话组成的几个提问会不会让
+  提问 hook 列出它；以及相关条目（高度相似的、同一问题不同选择的、它会取代的）。这是
+  只读的模拟，不写入任何内容，也不替你批准或拒绝。`engram review show <id> --json`
+  的输出里是 `impact_preview`。
 - 导出会生成 `review.md`（每条提案一张卡片，含版本号）、`ids.json`（id 列表）和
   `marks-template.json`（每条提案一项，填好后另存为 `marks.json`）：
   `{"id": "...", "mark": "approve", "expected_version": 2}`。`mark` 可取 `approve`、

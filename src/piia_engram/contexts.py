@@ -15,15 +15,17 @@ v3.30 additions (mechanism 5):
 
 from __future__ import annotations
 
+import contextlib
 import fnmatch
 import json
 import logging
 import math
 import os
 import re
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator, Mapping
 
 from . import brief_index as _brief_index
 from . import recall_policy as _recall_policy
@@ -210,6 +212,48 @@ def _resume_index_text(row: dict[str, Any]) -> str:
         if value:
             parts.append(str(value))
     return "\n".join(parts)
+
+
+def resume_index_pick(rows: list, cue: frozenset, limit: int = _brief_index.MAX_PER_SECTION) -> list:
+    """The few rows the brief's lesson or decision index lists, in listing order.
+
+    ``rows`` are the eligible rows of one kind, as the brief collects them
+    (newest first, Owner-pinned first). The brief and the review preview both
+    choose with this function (the preview asks for one more row than listed).
+    """
+    return _brief_index.select(
+        rows,
+        cue,
+        text_of=_resume_index_text,
+        reviewed=_recall_policy.is_owner_reviewed,
+        pinned=_recall_policy.is_pinned,
+        limit=limit,
+    )
+
+
+def resume_index_relevance(row: Mapping[str, Any], cue: frozenset) -> int:
+    """How many task-cue terms a row mentions, as the index ranks it."""
+    return _brief_index.relevance(_resume_index_text(dict(row)), cue)
+
+
+# The review preview reads one resume brief in which a pending row is judged
+# as the Owner's approval would leave it (an in-memory copy, never written),
+# and needs what the lesson / decision index chose from. Set around that one
+# read only; every other brief read is unchanged.
+_INDEX_PROBE: ContextVar[dict | None] = ContextVar("engram_resume_index_probe", default=None)
+
+
+@contextlib.contextmanager
+def resume_index_probe(replace: Mapping[str, dict]) -> Iterator[dict]:
+    """Within the scope a brief read judges each row whose id is in ``replace``
+    as the given row instead, and records ``cue`` and ``candidates`` (the rows
+    each index chose from) in the yielded dict."""
+    probe: dict = {"replace": dict(replace)}
+    token = _INDEX_PROBE.set(probe)
+    try:
+        yield probe
+    finally:
+        _INDEX_PROBE.reset(token)
 
 
 def _resume_brand_line(n_memories: int, project_label: str, last_session_when: str) -> str:
@@ -2407,6 +2451,10 @@ class ContextStoreMixin:
                 ) or []
                 _scoped = []
                 _eligible = []
+                _swap = (_INDEX_PROBE.get() or {}).get("replace")
+                if _swap:
+                    _rows = [_swap.get(_row.get("id"), _row) if isinstance(_row, dict) else _row
+                             for _row in _rows]
                 for _row in _recall_policy.pinned_first(reversed(_rows)):
                     if not isinstance(_row, dict) or _row.get("status") != "active":
                         continue
@@ -2500,17 +2548,15 @@ class ContextStoreMixin:
             *(structured_handoff.get("blocked_on") or []),
             structured_handoff.get("last_failure_reason"),
         ])
+        _probe = _INDEX_PROBE.get()
+        if _probe is not None:
+            _probe["cue"] = index_cue
+            _probe["candidates"] = {k: list(v) for k, v in index_candidates.items()}
         for _kind, _heading in (("lessons", _brief_index.LESSONS_HEADING),
                                 ("decisions", _brief_index.DECISIONS_HEADING)):
             try:
                 _lines = [_heading]
-                for _row in _brief_index.select(
-                    index_candidates.get(_kind) or [],
-                    index_cue,
-                    text_of=_resume_index_text,
-                    reviewed=_recall_policy.is_owner_reviewed,
-                    pinned=_recall_policy.is_pinned,
-                ):
+                for _row in resume_index_pick(index_candidates.get(_kind) or [], index_cue):
                     _row_id = _row.get("id")
                     _line = _brief_index.index_line(
                         _resume_index_title(_kind, _row),

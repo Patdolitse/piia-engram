@@ -638,7 +638,8 @@ def run_review(argv: list[str] | None = None) -> int:
 
     from piia_engram.core import Engram
 
-    eng = Engram()
+    # Showing one item reads only: the store is opened read-only for it.
+    eng = Engram(read_only=bool(args and args[0] == "show"))
 
     if args and args[0] == "show":
         if len(args) < 2:
@@ -648,6 +649,10 @@ def run_review(argv: list[str] | None = None) -> int:
         if item is None or item_type not in {"lesson", "decision", "identity"}:
             print(f"Review item not found: {args[1]}")
             return 1
+        from piia_engram import review_preview
+
+        # What approving it would change (a pending lesson or decision only).
+        impact = review_preview.safe_preview(eng, item_type, item)
         if "--json" in args[2:]:
             replaces = None
             alongside = None
@@ -657,9 +662,13 @@ def run_review(argv: list[str] | None = None) -> int:
             shown = {"type": item_type, "item": item, "would_replace": replaces}
             if alongside is not None:
                 shown["keeps_alongside"] = alongside  # only for such a proposal
+            if impact is not None:
+                shown["impact_preview"] = impact
             W._safe_print(json.dumps(shown, ensure_ascii=False, indent=2))
             return 0
         _print_review_item(item_type, item, eng)
+        for line in review_preview.lines(impact):
+            W._safe_print(line)
         return 0
 
     if args and args[0] in ("approve", "reject", "archive") and len(args) >= 2:

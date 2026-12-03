@@ -232,7 +232,7 @@ def _revised_at(row: dict) -> str:
     return when
 
 
-def _candidates(eng, project_folder: str) -> list[dict]:
+def _candidates(eng, project_folder: str, *, visible=None, replace=None, rows=None) -> list[dict]:
     """Owner-reviewed, current entries visible for the project, newest first.
 
     Each is ``kind, id, title, head, body, when``. Newest first means by
@@ -242,15 +242,24 @@ def _candidates(eng, project_folder: str) -> list[dict]:
     trusted and carrying a trace of the Owner's review. A store where nothing
     was reviewed yet has no candidates. Playbooks are matched on the index
     here and checked against their own file in ``_playbook_confirmed``.
+
+    For the review preview only: ``visible`` replaces the project rule, a
+    stored lesson or decision whose id is in ``replace`` is judged as the given
+    row instead (an in-memory copy; nothing is written), and ``rows`` (kind ->
+    rows as ``_read_entries`` returns them) saves reading the store again.
     """
     from piia_engram import recall_policy
 
-    visible = _project_scope(eng, project_folder)
+    visible = visible or _project_scope(eng, project_folder)
+    replace = replace or {}
     index = eng._recall_supersede_index()
     found: list[dict] = []
     for kind, filename in (("lesson", "lessons.json"), ("decision", "decisions.json")):
-        rows = eng._read_entries(eng._knowledge_dir / filename, kind, migrate=False)
-        for row in rows:
+        stored = (rows or {}).get(kind)
+        if stored is None:
+            stored = eng._read_entries(eng._knowledge_dir / filename, kind, migrate=False)
+        for row in stored:
+            row = replace.get(row.get("id"), row) if replace else row
             if not isinstance(row.get("id"), str) or not recall_policy.is_owner_reviewed(row):
                 continue
             if recall_policy.classify(row, index).state != recall_policy.TRUSTED or not visible(row):
@@ -308,15 +317,24 @@ def select(eng, prompt: str, project_folder: str, already_named: list[str]) -> l
 
 
 def _select(eng, prompt: str, project_folder: str, already_named: list[str]) -> list[dict]:
+    candidates = _candidates(eng, project_folder)
+    _ranked, order = _order(prompt, candidates)
+    return _choose(eng, candidates, order, project_folder, already_named)
+
+
+def _order(prompt: str, candidates: list[dict], *, entries=None, topics=None) -> tuple[list, list[int]]:
+    """(entries that pass the gate with their scores, positions in the order they are named).
+
+    ``entries`` / ``topics``: the candidates already tokenized (the review
+    preview ranks several prompts against one candidate list).
+    """
     from . import _prompt_match
 
-    candidates = _candidates(eng, project_folder)
-    ranked = _prompt_match.rank(prompt, [(item["head"], item["body"]) for item in candidates])
-    skip = set(already_named)
-    chosen: list[dict] = []
-    playbook_reads = 0
-    index = None
-    topics = _prompt_match.SameTopic([item["head"] for item in candidates]) if ranked else None
+    if entries is None:
+        entries = _prompt_match.Entries([(item["head"], item["body"]) for item in candidates])
+    ranked = _prompt_match.rank(prompt, entries)
+    if ranked and topics is None:
+        topics = _prompt_match.SameTopic((), tokenized=entries.tokenized()[0])
     passing = {position for position, _score in ranked}
     order: list[int] = []
     for position, _score in ranked:
@@ -327,6 +345,16 @@ def _select(eng, prompt: str, project_folder: str, already_named: list[str]) -> 
             order.extend((newer, position))  # both match: the newer one comes first
         else:
             order.append(newer)  # only the older matches: the newer takes its place
+    return ranked, order
+
+
+def _choose(eng, candidates: list[dict], order: list[int], project_folder: str,
+            already_named: list[str]) -> list[dict]:
+    """The first ``MAX_ITEMS`` entries of ``order`` not named yet (playbooks checked on file)."""
+    skip = set(already_named)
+    chosen: list[dict] = []
+    playbook_reads = 0
+    index = None
     for position in order:
         item = candidates[position]
         if item["id"] in skip:

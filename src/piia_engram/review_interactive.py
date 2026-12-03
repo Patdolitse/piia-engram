@@ -1,8 +1,9 @@
 """``engram review interactive``: decide pending proposals one at a time in a terminal.
 
 The Owner sees one pending proposal per screen (kind, id, time, scope, text,
-risk, where it came from, a possible duplicate with its diff, and the
-supersede chain) and types one letter plus Enter:
+risk, where it came from, a possible duplicate with its diff, the supersede
+chain, and for a lesson or decision what approving it would change) and types
+one letter plus Enter:
 
     a  approve        r  reject (asks for an optional reason, kept in the receipt only)
     s  supersede      (asks for the id of the approved entry it replaces)
@@ -44,6 +45,7 @@ from typing import Any, TextIO
 
 from . import dedup_review as _dedup_review
 from . import review_cli as _review_cli
+from . import review_preview as _review_preview
 from . import tombstones as _tombstones
 from . import write_provenance as _write_provenance
 from .i18n import t
@@ -204,8 +206,12 @@ def _chain_lines(row: dict, edges: list[dict], eng=None) -> list[str]:
 
 
 def card(n: int, total: int, kind: str, row: dict, *, eng, lookup: dict[str, dict],
-         edges: list[dict], full: bool = False) -> tuple[list[str], bool]:
-    """The screen for one pending item; returns (lines, something was folded)."""
+         edges: list[dict], full: bool = False, impact: list[str] | None = None) -> tuple[list[str], bool]:
+    """The screen for one pending item; returns (lines, something was folded).
+
+    ``impact``: the item's impact preview lines, when the caller already has
+    them (computed here otherwise; see ``review_preview``).
+    """
     item_id = _dedup_review.safe_id(row.get("id")) or "?"
     mem_type = _review_cli._type_label(row)
     lines = [
@@ -252,6 +258,7 @@ def card(n: int, total: int, kind: str, row: dict, *, eng, lookup: dict[str, dic
     if _review_cli._target_is_pinned(eng, row.get("pending_supersedes")):
         lines.append(t("  注意：取代目标是已钉住条目；批准后它被取代并自动解钉",
                        "  note: the target is a pinned entry; approving replaces it and removes the pin"))
+    lines.extend(_review_preview.card_lines(eng, kind, row) if impact is None else impact)
     if folded:
         lines.append(t("（长内容已折叠，输入 v 查看全文）", "(long text folded; v shows the full text)"))
     return lines, folded
@@ -357,7 +364,8 @@ _PROMPT_EN = "[a]pprove [r]eject [s]upersede [k] skip [v]iew full [q]uit >"
 def _decide(term: _Terminal, eng, n: int, total: int, kind: str, row: dict, *, lookup, edges,
             taken: set[str], session: dict) -> dict | None | str:
     """One item: a decision dict, None for skip, or "quit"."""
-    lines, _folded = card(n, total, kind, row, eng=eng, lookup=lookup, edges=edges)
+    impact = _review_preview.card_lines(eng, kind, row)  # once per item, also for "v"
+    lines, _folded = card(n, total, kind, row, eng=eng, lookup=lookup, edges=edges, impact=impact)
     term.say("\n".join(lines))
     item_id = str(row.get("id"))
     version = int(row.get("version") or 1)
@@ -411,7 +419,8 @@ def _decide(term: _Terminal, eng, n: int, total: int, kind: str, row: dict, *, l
         if key == "q":
             return "quit"
         if key == "v":
-            full, _ = card(n, total, kind, row, eng=eng, lookup=lookup, edges=edges, full=True)
+            full, _ = card(n, total, kind, row, eng=eng, lookup=lookup, edges=edges, full=True,
+                           impact=impact)
             term.say("\n".join(full))
             continue
         term.say(t("请输入 a / r / s / k / v / q 之一。", "Type one of a / r / s / k / v / q."))

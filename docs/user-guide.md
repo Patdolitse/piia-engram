@@ -230,6 +230,14 @@ You stay in control of staged items at any time:
   It applies through the same path as `engram review apply` and leaves the same
   receipt. Without a terminal, use `engram review export --out <dir>` and
   `engram review apply <marks.json>`.
+- For a pending lesson or decision, `engram review show <id>` and the interactive
+  review add an impact preview: whether the project's resume brief would list it
+  once approved (and which entry it would push out), whether a few prompts made
+  from its own words would bring it up through the prompt hook, and related
+  entries (very similar ones, the same question with another choice, what it
+  replaces). It is a read-only simulation: nothing is written, and it neither
+  approves nor rejects anything. `engram review show <id> --json` carries it as
+  `impact_preview`.
 - The export writes `review.md` (one card per proposal, with its version),
   `ids.json` (the ids) and `marks-template.json`, one entry per proposal to fill
   in and save as `marks.json`:

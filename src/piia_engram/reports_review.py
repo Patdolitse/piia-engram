@@ -535,6 +535,26 @@ function copyResult() {{
         write_generated_text(self.root, out_path, html)
         return out_path
 
+    def _apply_owner_approval(self, entry: dict, item_type: str, ts: str | None = None) -> dict:
+        """``entry`` as the Owner's approval leaves it (changed in place and returned).
+
+        The one place that says what an approval writes on a pending lesson or
+        decision; ``promote_knowledge`` writes it, the review preview applies it
+        to an in-memory copy.
+        """
+        ts = ts or _now_iso()
+        entry["tier"] = "verified"
+        entry["promoted_at"] = ts
+        entry["promotion_reason"] = "user_confirmed"
+        entry.pop("duplicate_candidate", None)  # the Owner decided: no longer a candidate
+        return self._stamp_validated_entry(
+            entry,
+            item_type,
+            source_agent="owner",
+            validated_at=ts,
+            confirmation_source="human",
+        )
+
     def promote_knowledge(
         self, item_id: str, *, require_tier: str | None = None, expected_version: int | None = None
     ) -> dict:
@@ -575,17 +595,7 @@ function copyResult() {{
             if expected_version is not None and current != expected_version:
                 stale["current"] = current
                 raise SkipWrite
-            entry["tier"] = "verified"
-            entry["promoted_at"] = ts
-            entry["promotion_reason"] = "user_confirmed"
-            entry.pop("duplicate_candidate", None)  # the Owner decided: no longer a candidate
-            return self._stamp_validated_entry(
-                entry,
-                item_type,
-                source_agent="owner",
-                validated_at=ts,
-                confirmation_source="human",
-            )
+            return self._apply_owner_approval(entry, item_type, ts)
 
         box: dict = {}
         refusal = self._capacity_refusal(

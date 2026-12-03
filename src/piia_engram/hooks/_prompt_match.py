@@ -106,7 +106,33 @@ def tokens(text: str) -> dict[str, float]:
     return found
 
 
-def rank(prompt: str, entries: Sequence[tuple[str, str]]) -> list[tuple[int, float]]:
+class Entries:
+    """``(head, body)`` entries, tokenized on first use and kept for further prompts.
+
+    The prompt hook ranks one prompt; the review preview ranks a few prompts
+    against the same entries and tokenizes them once.
+    """
+
+    def __init__(self, entries: Sequence[tuple[str, str]]):
+        self._entries = list(entries)
+        self._tokenized: tuple[list[dict[str, float]], list[dict[str, float]]] | None = None
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+    def tokenized(self) -> tuple[list[dict[str, float]], list[dict[str, float]]]:
+        """(head tokens, body tokens) per entry."""
+        if self._tokenized is None:
+            heads = [tokens(head or "") for head, _body in self._entries]
+            bodies = [tokens((body or "")[:MAX_BODY_CHARS]) for _head, body in self._entries]
+            self._tokenized = (heads, bodies)
+        return self._tokenized
+
+    def rank(self, prompt: str) -> list[tuple[int, float]]:
+        return rank(prompt, self)
+
+
+def rank(prompt: str, entries: "Sequence[tuple[str, str]] | Entries") -> list[tuple[int, float]]:
     """Indexes of the ``(head, body)`` entries that pass the gate, best first.
 
     Ties keep the input order, so the caller decides which of two equal entries
@@ -114,24 +140,21 @@ def rank(prompt: str, entries: Sequence[tuple[str, str]]) -> list[tuple[int, flo
     """
     query = tokens((prompt or "")[:MAX_PROMPT_CHARS])
     query_units = sum(query.values())
-    if query_units < MIN_HEAD_UNITS or not entries:
+    if query_units < MIN_HEAD_UNITS or not len(entries):
         return []
-    heads: list[dict[str, float]] = []
-    bodies: list[dict[str, float]] = []
+    if not isinstance(entries, Entries):
+        entries = Entries(entries)
+    heads, bodies = entries.tokenized()
     frequency: dict[str, int] = {}
-    for head, body in entries:
-        head_tokens = tokens(head or "")
-        body_tokens = tokens((body or "")[:MAX_BODY_CHARS])
-        heads.append(head_tokens)
-        bodies.append(body_tokens)
+    for head_tokens, body_tokens in zip(heads, bodies):
         for token in set(head_tokens) | set(body_tokens):
             if token in query:
                 frequency[token] = frequency.get(token, 0) + 1
     if not frequency:
         return []
-    scale = math.log(len(entries) + 1)
+    scale = math.log(len(heads) + 1)
     rarity = {
-        token: math.log((len(entries) + 1) / count) / scale for token, count in frequency.items()
+        token: math.log((len(heads) + 1) / count) / scale for token, count in frequency.items()
     }
     needed = max(MIN_SCORE, QUERY_SCALE * query_units)
     passed: list[tuple[int, float]] = []
@@ -153,8 +176,8 @@ def rank(prompt: str, entries: Sequence[tuple[str, str]]) -> list[tuple[int, flo
 class SameTopic:
     """Which newer headline covers an older one (see "Same topic" above)."""
 
-    def __init__(self, heads: Sequence[str]):
-        self._heads = [tokens(head or "") for head in heads]
+    def __init__(self, heads: Sequence[str], *, tokenized: Sequence[dict[str, float]] | None = None):
+        self._heads = list(tokenized) if tokenized is not None else [tokens(head or "") for head in heads]
         frequency: dict[str, int] = {}
         for head in self._heads:
             for token in head:
