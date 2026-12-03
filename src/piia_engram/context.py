@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 
 logger = logging.getLogger(__name__)
 
+from . import lesson_signals as _lesson_signals
 from . import recall_policy as _recall_policy
 from .continuity_digest import build_session_digest, sanitize_digest_value
 from .storage import (
@@ -30,6 +31,7 @@ from .storage import (
     DOMAIN_KEYWORDS,
     LESSON_TRIGGERS,
     PLAYBOOK_TRIGGERS,
+    SIMILARITY_DUPLICATE_THRESHOLD,
     STALE_KNOWLEDGE_DAYS,
     _now_iso,
 )
@@ -721,6 +723,63 @@ class ContextMixin:
             "saved_ids": saved_ids,
         }
 
+    def _signal_lesson_blocked(self, summary: str, project_folder: str, session: str) -> str:
+        """Why a correction/failure lesson proposal may not be written now ('' = it may).
+
+        ``session_cap``: this session already has its proposal (looked up by
+        the session key on earlier proposals, the overflow archive included).
+        ``similar_exists``: an active lesson in the same project scope is as
+        similar as the duplicate rule asks.
+        """
+        probe: dict = {"summary": summary}
+        if project_folder:
+            probe["project_folder"] = project_folder
+        probe = self._normalize_project_scope_for_entry(probe)
+        active = self._read_entries(self._knowledge_dir / "lessons.json", "lesson", migrate=False)
+        if session:
+            made = sum(
+                1 for row in active + self._read_overflow_archive("lesson")
+                if _lesson_signals.made_here(row) and _lesson_signals.session_of(row) == session
+            )
+            if made >= _lesson_signals.MAX_PER_SESSION:
+                return "session_cap"
+        for row in active:
+            if row.get("status", "active") != "active" or row.get("snapshot_of"):
+                continue
+            if not self._entries_share_project_scope(probe, row):
+                continue
+            if self._bigram_similarity(summary, str(row.get("summary") or "")) >= SIMILARITY_DUPLICATE_THRESHOLD:
+                return "similar_exists"
+        return ""
+
+    def _signal_lesson_payload(
+        self,
+        candidate: dict,
+        *,
+        source_tool: str,
+        project_folder: str,
+        session: str,
+    ) -> dict:
+        """The lesson row for a correction/failure proposal: pending, marked as extracted automatically."""
+        extraction = _make_extraction_metadata(
+            _lesson_signals.METHOD, "", candidate["reason"], source_tool, _lesson_signals.CONFIDENCE,
+        )
+        extraction["session_key"] = session
+        labels = [label for label in (self._infer_domain(candidate["summary"]), "type:lesson") if label]
+        payload = {
+            "summary": candidate["summary"],
+            "applies_when": candidate["applies_when"],
+            "domain": ",".join(labels),
+            "source_tool": source_tool,
+            "tier": "staging",
+            "extraction": extraction,
+        }
+        if candidate.get("detail"):
+            payload["detail"] = candidate["detail"]
+        if project_folder:
+            payload["project_folder"] = project_folder
+        return payload
+
     @overflow_batch
     def extract_session_insights(
         self,
@@ -730,6 +789,7 @@ class ContextMixin:
         force_staging: bool = False,
         project_folder: str = "",
         capture_origin: str = "",
+        _signal_session: str = "",
     ) -> dict:
         """Extract lessons and decisions from a free-form session summary.
 
@@ -771,6 +831,12 @@ class ContextMixin:
         rejected_by_output_guard = 0
         rejected_quality = _empty_rejected_quality_summary()
         results = []
+        # Opt-in: a sentence that reports a user correction or a fixed failure,
+        # and states its own condition, becomes a pending lesson proposal that
+        # carries ``applies_when``. At most one per session; off by default.
+        signals_on = _lesson_signals.enabled()
+        signal_session = _lesson_signals.session_key(_signal_session, source_ref) if signals_on else ""
+        signal_proposals = 0
 
         def _skip_low_quality(
             sentence: str,
@@ -853,6 +919,16 @@ class ContextMixin:
                 ):
                     is_decision = True
 
+            signal = None
+            if signals_on and not is_decision and signal_proposals < _lesson_signals.MAX_PER_SESSION:
+                signal = _lesson_signals.from_sentence(sentence)
+                if signal is not None and self._signal_lesson_blocked(
+                    signal["summary"], project_folder, signal_session
+                ):
+                    signal = None  # handled as any other sentence
+                if signal is not None:
+                    is_lesson = True
+
             if not is_decision and not is_lesson:
                 skipped += 1
                 results.append({"status": "skipped", "reason": "no_trigger", "text": sentence[:80]})
@@ -860,6 +936,8 @@ class ContextMixin:
 
             candidate_type = "decision" if is_decision else "lesson"
             trigger_reason = "decision_trigger" if is_decision else "lesson_trigger"
+            if signal is not None:
+                trigger_reason = signal["reason"]
             quality = _assess_extraction_candidate(
                 sentence, candidate_type, trigger_reason, 0.75,
             )
@@ -872,7 +950,7 @@ class ContextMixin:
                     assessed_quality=quality,
                 )
                 continue
-            if candidate_type == "lesson" and not has_lesson_outcome_signal(sentence):
+            if candidate_type == "lesson" and signal is None and not has_lesson_outcome_signal(sentence):
                 _skip_low_quality(
                     sentence,
                     candidate_type=candidate_type,
@@ -881,7 +959,9 @@ class ContextMixin:
                     assessed_quality=quality,
                 )
                 continue
-            if not quality["accepted"]:
+            # A reported correction or fixed failure is its own evidence: a
+            # score shortfall alone does not drop it. Any quality flag still does.
+            if not quality["accepted"] and not (signal is not None and not quality["flags"]):
                 skipped += 1
                 skipped_low_quality += 1
                 _record_rejected_quality(rejected_quality, quality)
@@ -993,6 +1073,14 @@ class ContextMixin:
                 }
                 if force_staging:
                     _payload["tier"] = "staging"
+                if signal is not None:
+                    # always a proposal for the Owner, whatever the approval mode
+                    _payload["tier"] = "staging"
+                    _payload["applies_when"] = signal["applies_when"]
+                    _payload["detail"] = signal["detail"]
+                    _payload["domain"] = ",".join(d for d in (item_domain, "type:lesson") if d)
+                    _payload["extraction"]["method"] = _lesson_signals.METHOD
+                    _payload["extraction"]["session_key"] = signal_session
                 result = self.add_lesson(
                     _payload,
                     _allow_internal_provenance=True,
@@ -1008,6 +1096,8 @@ class ContextMixin:
                     })
                 else:
                     saved_lessons += 1
+                    if signal is not None:
+                        signal_proposals += 1
                     results.append({
                         "type": "lesson",
                         "status": "saved",
@@ -1016,7 +1106,9 @@ class ContextMixin:
                         "domain": item_domain,
                     })
 
+        signal_report = {"signal_proposals": signal_proposals} if signals_on else {}
         return {
+            **signal_report,
             "saved_lessons": saved_lessons,
             "saved_decisions": saved_decisions,
             "duplicates": duplicates,

@@ -259,6 +259,34 @@ class _EventWriter:
         return ContextMixin.extract_session_insights(self, summary, force_staging=True, **kwargs)
 
 
+def _propose_failure_lesson(engram, event, task: dict, project: str):
+    """Opt-in: one pending lesson proposal from the failure a task checkpoint recorded.
+
+    Only the checkpoint's own fields are used (its recorded failure reason as
+    the claim, its recorded goal as the condition). The row goes through the
+    event writer, so it is always a proposal and a replayed event adds nothing.
+    Returns the write result, or None when no proposal is made.
+    """
+    from .. import lesson_signals
+    if not lesson_signals.enabled():
+        return None
+    candidate = lesson_signals.from_task_checkpoint(task)
+    if candidate is None:
+        return None
+    from ..hook_digest import output_guard_item
+    guard_ok, _reason = output_guard_item({key: candidate[key] for key in ("summary", "applies_when", "detail")})
+    if not guard_ok:
+        return None
+    payload = event["payload"]
+    session = lesson_signals.session_key(
+        payload.get("session_id"), payload.get("transcript_path"), event["event_id"])
+    if engram._signal_lesson_blocked(candidate["summary"], project, session):
+        return None
+    row = engram._signal_lesson_payload(
+        candidate, source_tool=event["client"], project_folder=project, session=session)
+    return _EventWriter(engram, event).add_lesson(row, _allow_internal_provenance=True)
+
+
 def _archive(engram, event, content: str, *, daily: bool = False) -> None:
     """Atomic text replacement with embedded marker; a receipt crash cannot append twice."""
     from .spool import _publish
@@ -349,6 +377,15 @@ def _snapshot(engram, cwd: str) -> None:
     engram.save_project_snapshot(cwd, snapshot)
 
 
+def _signal_session_arg(event: dict) -> dict:
+    """The session identity for the opt-in correction/failure proposals; {} when they are off."""
+    from .. import lesson_signals
+    if not lesson_signals.enabled():
+        return {}
+    payload = event["payload"]
+    return {"_signal_session": payload.get("session_id") or payload.get("transcript_path") or ""}
+
+
 def process(event: dict, root: Path, engram=None) -> None:
     prepared = event["prepared"]
     if prepared.get("skip"):
@@ -366,16 +403,24 @@ def process(event: dict, root: Path, engram=None) -> None:
     if prepared.get("context"):
         _archive(engram, event, prepared["context"])
     if "task_checkpoint" in prepared:
+        try:
+            # Opt-in and best effort: the checkpoint is already archived, and a
+            # proposal that cannot be written must not make the event retry.
+            _propose_failure_lesson(engram, event, prepared["task_checkpoint"], project)
+        except Exception:
+            pass
         if prepared.get("independent_content_digest"):
             _EventWriter(engram, event).extract(
                 prepared["independent_content_digest"], source_tool=event["client"],
-                source_ref=event["event_id"], project_folder=project, capture_origin="hook_content_digest")
-        return  # the task itself never feeds extraction, quick context or project state
+                source_ref=event["event_id"], project_folder=project, capture_origin="hook_content_digest",
+                **_signal_session_arg(event))
+        return  # apart from that opt-in proposal, the task never feeds extraction, quick context or project state
     if prepared.get("summary"):
         _EventWriter(engram, event).extract(
             prepared["summary"], source_tool=event["client"], source_ref=event["event_id"],
             project_folder=project if kind == "claude_stop" else "",
-            capture_origin="hook_content_digest" if prepared.get("digest") else "")
+            capture_origin="hook_content_digest" if prepared.get("digest") else "",
+            **_signal_session_arg(event))
     if kind == "claude_stop":
         if prepared.get("summary"):
             engram.refresh_quick_context()
