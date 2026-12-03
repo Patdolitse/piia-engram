@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
@@ -174,13 +175,56 @@ def _encode(row: dict[str, Any]) -> bytes | None:
     return data if len(data) <= MAX_LINE_BYTES else None
 
 
+# FILE_APPEND_DATA; share read/write/delete; OPEN_ALWAYS; FILE_ATTRIBUTE_NORMAL
+_WIN_APPEND_ONLY = 0x0004
+_WIN_SHARE_ALL = 0x0007
+_WIN_OPEN_ALWAYS = 4
+_WIN_ATTRIBUTE_NORMAL = 0x0080
+
+
+def _narrow_create_file() -> bool:
+    """Whether ``_winapi.CreateFile`` takes the path in the system code page
+    (before Python 3.11), where a path outside it cannot be opened."""
+    return sys.version_info < (3, 11)
+
+
+def _create_file_wide(path: str) -> int:
+    """The same append-only handle, opened by the path's full Unicode name."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel32.CreateFileW
+    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    create.restype = wintypes.HANDLE
+    handle = create(path, _WIN_APPEND_ONLY, _WIN_SHARE_ALL, None, _WIN_OPEN_ALWAYS,
+                    _WIN_ATTRIBUTE_NORMAL, None)
+    if handle is None or handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return handle
+
+
+def _open_append_windows(path: str) -> int:
+    import _winapi
+
+    if _narrow_create_file():
+        return _create_file_wide(path)
+    try:
+        return _winapi.CreateFile(path, _WIN_APPEND_ONLY, _WIN_SHARE_ALL, 0, _WIN_OPEN_ALWAYS,
+                                  _WIN_ATTRIBUTE_NORMAL, 0)
+    except OSError:
+        if path.isascii():
+            raise
+        return _create_file_wide(path)  # nothing was opened, so nothing is written twice
+
+
 def _append_windows(path: Path, data: bytes) -> None:
     """Append through a handle that may only append, so the system places every
     write at the end of the file even when several processes write at once."""
     import _winapi
 
-    # FILE_APPEND_DATA; share read/write/delete; OPEN_ALWAYS; FILE_ATTRIBUTE_NORMAL
-    handle = _winapi.CreateFile(str(path), 0x0004, 0x0007, 0, 4, 0x0080, 0)
+    handle = _open_append_windows(str(path))
     try:
         written, _error = _winapi.WriteFile(handle, data)
         if written != len(data):

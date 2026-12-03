@@ -567,3 +567,129 @@ def test_generic_append_writes_exact_bytes_at_the_end(activity, tmp_path):
     activity._append_generic(path, b'{"n":1}\n')
     activity._append_generic(path, b'{"n":2}\n')
     assert path.read_bytes() == b'{"n":1}\n{"n":2}\n'
+
+
+# --- data directory with a non-ASCII name ---------------------------------------------
+
+_WINDOWS_ONLY = pytest.mark.skipif(os.name != "nt", reason="the Windows append path")
+
+
+def _fake_narrow_create_file(real):
+    """``_winapi.CreateFile`` as it behaves where it takes the path in the system
+    code page: a path outside ASCII cannot be opened."""
+    def create(name, *rest):
+        if not name.isascii():
+            raise OSError(2, "cannot find the path")
+        return real(name, *rest)
+
+    return create
+
+
+def test_record_under_a_non_ascii_data_dir_round_trips(activity, tmp_path):
+    root = tmp_path / "数据目录 Engram"
+    assert activity.record("brief", client="codex", session_id="s-1", items=["a1"],
+                           data_dir=root, now=NOW) is True
+    assert activity.record("prompt_hint", client="codex", session_id="s-1", data_dir=root, now=NOW)
+
+    assert len(_lines(_day_file(root, "2026-12-03"))) == 2
+    assert [event["event"] for event in activity.read_events(data_dir=root)] == ["brief", "prompt_hint"]
+
+
+@_WINDOWS_ONLY
+def test_windows_narrow_create_file_still_writes_under_a_non_ascii_data_dir(
+        activity, tmp_path, monkeypatch):
+    """The interpreter's own call cannot open the path there; the record is written anyway."""
+    import _winapi
+
+    monkeypatch.setattr(_winapi, "CreateFile", _fake_narrow_create_file(_winapi.CreateFile))
+    monkeypatch.setattr(activity, "_narrow_create_file", lambda: True, raising=False)
+    root = tmp_path / "数据目录"
+
+    assert activity.record("brief", client="codex", session_id="s-1", data_dir=root, now=NOW) is True
+    assert activity.record("brief", client="codex", session_id="s-2", data_dir=root, now=NOW) is True
+    assert [event["session"] for event in activity.read_events(data_dir=root)] == ["s-1", "s-2"]
+
+
+@_WINDOWS_ONLY
+def test_windows_narrow_branch_does_not_use_the_interpreters_call(activity, tmp_path, monkeypatch):
+    import _winapi
+
+    def unused(*args):
+        raise AssertionError("not used on this branch")
+
+    monkeypatch.setattr(_winapi, "CreateFile", unused)
+    monkeypatch.setattr(activity, "_narrow_create_file", lambda: True, raising=False)
+
+    assert activity.record("brief", client="codex", data_dir=tmp_path / "ascii", now=NOW) is True
+    assert activity.record("brief", client="codex", data_dir=tmp_path / "目录", now=NOW) is True
+
+
+@_WINDOWS_ONLY
+def test_windows_current_branch_keeps_the_interpreters_call(activity, tmp_path, monkeypatch):
+    import _winapi
+
+    opened: list[str] = []
+    real = _winapi.CreateFile
+
+    def spy(name, *rest):
+        opened.append(name)
+        return real(name, *rest)
+
+    def unused(path):
+        raise AssertionError("not used on this branch")
+
+    monkeypatch.setattr(_winapi, "CreateFile", spy)
+    monkeypatch.setattr(activity, "_narrow_create_file", lambda: False, raising=False)
+    monkeypatch.setattr(activity, "_create_file_wide", unused, raising=False)
+
+    assert activity.record("brief", client="codex", data_dir=tmp_path, now=NOW) is True
+    assert opened == [str(_day_file(tmp_path, "2026-12-03"))]
+
+
+@_WINDOWS_ONLY
+def test_windows_open_failure_is_not_retried_for_an_ascii_path(activity, tmp_path, monkeypatch):
+    import _winapi
+
+    def denied(*args):
+        raise PermissionError(13, "denied")
+
+    def unused(path):
+        raise AssertionError("not used for an ASCII path")
+
+    monkeypatch.setattr(_winapi, "CreateFile", denied)
+    monkeypatch.setattr(activity, "_narrow_create_file", lambda: False, raising=False)
+    monkeypatch.setattr(activity, "_create_file_wide", unused, raising=False)
+
+    assert activity.record("brief", client="codex", data_dir=tmp_path, now=NOW) is False
+
+
+@_WINDOWS_ONLY
+def test_windows_wide_open_reports_a_path_it_cannot_open(activity, tmp_path):
+    with pytest.raises(OSError):
+        activity._create_file_wide(str(tmp_path / "没有" / "这个目录" / "day.jsonl"))
+
+
+_NARROW_WRITER = """
+import sys
+from piia_engram import activity
+activity._narrow_create_file = lambda: True
+""" + _WRITER.replace("import sys\n", "", 1)
+
+
+@_WINDOWS_ONLY
+def test_windows_narrow_branch_concurrent_processes_append_whole_lines(activity, tmp_path):
+    workers, per_worker = 4, 150
+    root = tmp_path / "并发目录"
+    env = {k: v for k, v in os.environ.items() if k != "ENGRAM_ACTIVITY_LOG"}
+    src = str(Path(activity.__file__).resolve().parents[1])
+    env["PYTHONPATH"] = src + os.pathsep + env.get("PYTHONPATH", "")
+    env["PYTHONUTF8"] = "1"  # the directory name reaches the writers unchanged
+    procs = [subprocess.Popen([sys.executable, "-c", _NARROW_WRITER, str(root), str(w),
+                               str(per_worker)],
+                              env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+             for w in range(workers)]
+    results = [(p.communicate(timeout=120), p.returncode) for p in procs]
+    for (out, err), code in results:
+        assert code == 0, err.decode("utf-8", "replace")[-2000:]
+        assert out == b""
+    _assert_complete(activity, root, workers, per_worker)
