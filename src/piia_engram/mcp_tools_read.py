@@ -519,6 +519,7 @@ async def get_relevant_knowledge(
         lessons = S._get_engram().get_relevant_lessons(
             project_folder=project_folder, limit=limit,
             _update_access=S._gov_rt.caller_is_owner(S._get_engram().root),
+            open_item_cues=True,
         )
         # governance gate (opt-in; OFF => byte-identical to the line above).
         lessons = S._gov_rt.maybe_govern_list(

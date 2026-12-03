@@ -169,6 +169,16 @@ newer approved entry are on the same topic, it names the newer one first; an
 entry that was replaced, archived or retired is never named. It never adds the
 body of an entry, never lists an entry that is waiting for review, and names an
 entry at most once per session. When nothing matches clearly it adds nothing.
+An entry's own condition (its `applies_when`) counts as part of its title here.
+
+A short prompt, or one that plainly picks up earlier work ("continue", "let's
+start", "这个报错怎么办"), says little by itself. For such a prompt the hook also
+looks at the items still open in this project's handoff, the focus, next steps
+and blockers the resume brief shows, and can add approved lessons or decisions
+that clearly match one of them, within the same limit of three lines. Such a
+line ends with the item it relates to. Items you closed with `engram loops
+close`, or that a later session record lists as completed, are not used, and a
+specific prompt does not look at the open items at all.
 
 "Approved" here means the same as in the resume brief: an entry you approved in
 `engram review`, confirmed with `engram confirm`, or pinned, whose content has

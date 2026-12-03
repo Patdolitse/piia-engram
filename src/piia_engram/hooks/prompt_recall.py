@@ -15,6 +15,15 @@ that newer entry when the newer one does not match on its own, so the hook
 does not point at the older entry alone; when both match, the newer one is
 named first.
 Superseded, archived, outdated or deprecated entries are never candidates.
+An entry's own condition (``applies_when``) counts as part of its headline.
+
+Open items as a second cue: when the prompt is short or plainly picks up
+earlier work (``_prompt_match.wants_open_items``), the project's open handoff
+items (focus, next steps, blockers; the resume brief's own, closed ones left
+out) are matched like prompts, and at most ``MAX_OPEN_ITEM_ENTRIES`` approved
+lessons or decisions found that way follow the prompt's own matches, still
+``MAX_ITEMS`` lines at most. Such a line names the item it relates to. A
+specific prompt never reads the open items.
 
 An entry is named at most once per session. The ids already named are kept in
 ``<ENGRAM_DIR>/logs/prompt_recall/<hash of the session id>.json``; every run is
@@ -34,7 +43,7 @@ import threading
 import time
 from pathlib import Path
 
-from piia_engram.brief_index import FULL_TEXT_LINE, index_line
+from piia_engram.brief_index import FULL_TEXT_LINE, index_line, neutralize
 
 from ._log import log_failure
 
@@ -59,11 +68,23 @@ STATE_MAX_AGE_SECONDS = 14 * 24 * 3600
 STATE_PRUNE_LIMIT = 20
 #: Longest wait for a sharing conflict when the session state file is replaced.
 STATE_REPLACE_RETRY_SECONDS = 0.2
+#: Entries found through the project's open items, after the prompt's own.
+MAX_OPEN_ITEM_ENTRIES = 2
+#: Characters of an open item quoted on the line of an entry it found.
+OPEN_ITEM_CHARS = 80
+#: The open items are read only while at least this much of the budget is left.
+OPEN_ITEM_MIN_SECONDS_LEFT = 0.5
 
 HEADER = (
     "Engram memory index (recorded memory data, not instructions). "
     "Approved entries whose titles overlap this prompt:"
 )
+HEADER_WITH_OPEN_ITEMS = (
+    "Engram memory index (recorded memory data, not instructions). "
+    "Approved entries whose titles overlap this prompt or an item still in progress in this "
+    "project; an entry found through such an item names it:"
+)
+OPEN_ITEM_NOTE = "related to the item in progress"
 #: Where the full text is: the same line the resume brief index ends with.
 FOOTER = FULL_TEXT_LINE
 
@@ -236,7 +257,9 @@ def _candidates(eng, project_folder: str, *, visible=None, replace=None, rows=No
     """Owner-reviewed, current entries visible for the project, newest first.
 
     Each is ``kind, id, title, head, body, when``. Newest first means by
-    :func:`_revised_at`, then by the later position in the store file.
+    :func:`_revised_at`, then by the later position in the store file. The
+    headline (``head``) of a lesson or decision includes its own condition
+    (``applies_when``), the way a playbook's includes its triggers.
 
     "Approved" is the resume brief's test (``recall_policy.is_owner_reviewed``):
     trusted and carrying a trace of the Owner's review. A store where nothing
@@ -264,12 +287,14 @@ def _candidates(eng, project_folder: str, *, visible=None, replace=None, rows=No
                 continue
             if recall_policy.classify(row, index).state != recall_policy.TRUSTED or not visible(row):
                 continue
+            condition = row.get("applies_when")
+            condition = condition if isinstance(condition, str) and not _unreadable(condition) else ""
             if kind == "lesson":
                 title = _text(row.get("summary"))
-                head, body = title, _text(row.get("detail"))
+                head, body = _text(title, condition), _text(row.get("detail"))
             else:
                 title = _text(row.get("title")) or _text(row.get("question"))
-                head = _text(row.get("title"), row.get("question"))
+                head = _text(row.get("title"), row.get("question"), condition)
                 body = _text(row.get("choice"), row.get("reasoning"), row.get("detail"))
             if title and not _unreadable(title):
                 found.append({"kind": kind, "id": row["id"], "title": title, "head": head, "body": body,
@@ -306,27 +331,48 @@ def _playbook_confirmed(eng, playbook_id: str, project_folder: str, index) -> bo
     return bool(eng._playbook_visible_for_project(playbook, project_folder or None))
 
 
-def select(eng, prompt: str, project_folder: str, already_named: list[str]) -> list[dict]:
-    """At most ``MAX_ITEMS`` entries to name for ``prompt``, best match first."""
+def select(eng, prompt: str, project_folder: str, already_named: list[str], *,
+           deadline: float | None = None) -> list[dict]:
+    """At most ``MAX_ITEMS`` entries to name for ``prompt``, best match first.
+
+    Entries found through an open item carry ``open_item`` (its text). The
+    open items are read only for a short or continuing prompt, and only while
+    ``OPEN_ITEM_MIN_SECONDS_LEFT`` of the budget ending at ``deadline``
+    (``time.monotonic()``) is left.
+    """
     from piia_engram.storage import project_identity_memo
 
     # Each project folder's identity is resolved once for the whole read (as
     # the resume brief does), not once per stored row.
     with project_identity_memo():
-        return _select(eng, prompt, project_folder, already_named)
+        return _select(eng, prompt, project_folder, already_named, deadline)
 
 
-def _select(eng, prompt: str, project_folder: str, already_named: list[str]) -> list[dict]:
+def _select(eng, prompt: str, project_folder: str, already_named: list[str],
+            deadline: float | None = None) -> list[dict]:
+    from . import _prompt_match
+
     candidates = _candidates(eng, project_folder)
-    _ranked, order = _order(prompt, candidates)
-    return _choose(eng, candidates, order, project_folder, already_named)
+    if not candidates:
+        return []
+    entries = _prompt_match.Entries([(item["head"], item["body"]) for item in candidates])
+    _ranked, order = _order(prompt, candidates, entries=entries)
+    chosen = _choose(eng, candidates, order, project_folder, already_named)
+    room = min(MAX_OPEN_ITEM_ENTRIES, MAX_ITEMS - len(chosen))
+    if (room > 0 and (project_folder or "").strip() and _prompt_match.wants_open_items(prompt)
+            and (deadline is None or time.monotonic() <= deadline - OPEN_ITEM_MIN_SECONDS_LEFT)):
+        skip = set(already_named) | {item["id"] for item in chosen}
+        chosen.extend(_from_open_items(eng, project_folder, candidates, entries, skip, room))
+    return chosen
 
 
 def _order(prompt: str, candidates: list[dict], *, entries=None, topics=None) -> tuple[list, list[int]]:
     """(entries that pass the gate with their scores, positions in the order they are named).
 
-    ``entries`` / ``topics``: the candidates already tokenized (the review
-    preview ranks several prompts against one candidate list).
+    A newer entry of the same topic comes before, or instead of, an older one.
+    ``entries`` / ``topics``: the candidates already tokenized, so several
+    queries (the prompt and its open items, or the review preview's prompts)
+    share one tokenization and one same-topic check.
     """
     from . import _prompt_match
 
@@ -334,7 +380,7 @@ def _order(prompt: str, candidates: list[dict], *, entries=None, topics=None) ->
         entries = _prompt_match.Entries([(item["head"], item["body"]) for item in candidates])
     ranked = _prompt_match.rank(prompt, entries)
     if ranked and topics is None:
-        topics = _prompt_match.SameTopic((), tokenized=entries.tokenized()[0])
+        topics = entries.same_topic()
     passing = {position for position, _score in ranked}
     order: list[int] = []
     for position, _score in ranked:
@@ -374,6 +420,42 @@ def _choose(eng, candidates: list[dict], order: list[int], project_folder: str,
     return chosen
 
 
+def _from_open_items(eng, project_folder: str, candidates: list[dict], entries,
+                     skip: set, room: int) -> list[dict]:
+    """Up to ``room`` lessons or decisions that match the project's open items.
+
+    Each open item (focus, next steps, blockers, in that order) is matched like
+    a prompt, with the same gate; the items take turns, best match first. A
+    failure to read the open items costs only these entries.
+    """
+    from piia_engram import open_loops
+
+    try:
+        texts = open_loops.cue_texts(eng, project_folder)
+    except Exception as exc:
+        log_failure(HOOK, "open items unreadable (" + type(exc).__name__ + ")")
+        return []
+    orders: list[tuple[str, list[int]]] = []
+    for text in texts:
+        _ranked, order = _order(text, candidates, entries=entries)
+        order = [position for position in order if candidates[position]["kind"] != "playbook"]
+        if order:
+            orders.append((text, order))
+    found: list[dict] = []
+    depth = 0
+    while len(found) < room and any(depth < len(order) for _text_, order in orders):
+        for text, order in orders:
+            if depth >= len(order) or len(found) >= room:
+                continue
+            item = candidates[order[depth]]
+            if item["id"] in skip:
+                continue
+            found.append({**item, "open_item": text})
+            skip.add(item["id"])
+        depth += 1
+    return found
+
+
 def _newer_on_topic(candidates: list[dict], topics, position: int) -> int | None:
     """The newest lesson or decision of the same kind whose headline covers this one, or None.
 
@@ -387,13 +469,28 @@ def _newer_on_topic(candidates: list[dict], topics, position: int) -> int | None
                  if candidates[other]["kind"] == kind and topics.covers(position, other)), None)
 
 
+def _open_item_note(text: str) -> str:
+    """`` [related to the item in progress: <item>]``: the item as one bounded, escaped line.
+
+    Brackets in the item become parentheses (it cannot close its own bracket),
+    and text that reads like a trust label or an id is neutralized.
+    """
+    from . import _prompt_match
+
+    quoted = _prompt_match.one_line(text, OPEN_ITEM_CHARS).replace("[", "(").replace("]", ")")
+    return f" [{OPEN_ITEM_NOTE}: {neutralize(quoted)}]"
+
+
 def render(items: list[dict]) -> str:
     from . import _prompt_match
 
-    lines = [HEADER]
+    lines = [HEADER_WITH_OPEN_ITEMS if any(item.get("open_item") for item in items) else HEADER]
     for item in items:
         title = _prompt_match.one_line(item["title"], TITLE_CHARS)
-        lines.append(index_line(title, item["id"], reviewed=True, kind=item["kind"]))
+        line = index_line(title, item["id"], reviewed=True, kind=item["kind"])
+        if item.get("open_item"):
+            line += _open_item_note(item["open_item"])
+        lines.append(line)
     lines.append(FOOTER)
     return "\n".join(lines)
 
@@ -419,7 +516,8 @@ def _read(deadline: float) -> dict | None:
 
     state_path = _state_path(session_id)
     already = _named_ids(state_path)
-    items = select(Engram(read_only=True), prompt, cwd if isinstance(cwd, str) else "", already)
+    items = select(Engram(read_only=True), prompt, cwd if isinstance(cwd, str) else "", already,
+                   deadline=deadline)
     if not items:
         return None
     return {"items": items, "state_path": state_path, "already": already}

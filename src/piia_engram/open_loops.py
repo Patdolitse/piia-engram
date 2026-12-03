@@ -275,6 +275,51 @@ def collect(eng, project_folder: str = "") -> dict[str, Any]:
     }
 
 
+#: Kinds whose open items say what is being worked on, in the order they are used as cues.
+CUE_KINDS: tuple[str, ...] = ("current_focus", "next_action", "blocked_on")
+#: Open items used as cues at most.
+MAX_CUES = 5
+# The focus the handoff derives from completed work when nothing is open
+# (``_project_handoff_from_sources``): it names finished work, not an open item.
+_DERIVED_FOCUS_PREFIX = "Continue after: "
+
+
+def cue_texts(eng, project_folder: str, *, limit: int = MAX_CUES) -> list[str]:
+    """The open focus, next steps and blockers of a project, in that order, each once.
+
+    The same items, with the same closures, as the resume brief's handoff
+    (:func:`collect`). Closed items, constraints, the last failure reason and
+    a focus derived from completed work are left out. Read-only; ``[]``
+    without a project folder.
+    """
+    folder = str(project_folder or "").strip()
+    if not folder or limit <= 0:
+        return []
+    from .core import one_guarded_read
+
+    # The digest walk makes one guarded read per session record; checked as one
+    # read, the store mode is read once, not once per record.
+    with one_guarded_read(eng):
+        items = collect(eng, folder)["items"]
+    texts: list[str] = []
+    seen: set[str] = set()
+    for kind in CUE_KINDS:
+        for item in items:
+            if item.get("kind") != kind or item.get("state") != "open":
+                continue
+            text = str(item.get("text") or "").strip()
+            if not text or text == "unknown" or text.startswith(_DERIVED_FOCUS_PREFIX):
+                continue
+            key = normalize(text)
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            texts.append(text)
+            if len(texts) >= limit:
+                return texts
+    return texts
+
+
 def known_projects(eng, project_folder: str | None = None) -> list[str]:
     """Folders to look at: the given one, else every project with a snapshot plus no-project."""
     if project_folder is not None:

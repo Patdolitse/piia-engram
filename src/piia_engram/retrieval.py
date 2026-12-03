@@ -41,6 +41,10 @@ from .storage import (
     _now_iso,
 )
 
+#: Different open-item cue terms a lesson mentions before ``get_relevant_knowledge``
+#: moves it up (one shared word, a project name say, is not enough).
+OPEN_ITEM_MIN_TERMS = 2
+
 
 @lru_cache(maxsize=4096)
 def _tokenize_cached(text: str, expand_aliases: bool) -> frozenset[str]:
@@ -1067,7 +1071,8 @@ class RetrievalMixin:
                              limit: int = 8,
                              tier: str | None = None,
                              _update_access: bool = True,
-                             _dropped: list | None = None) -> list[dict]:
+                             _dropped: list | None = None,
+                             open_item_cues: bool = False) -> list[dict]:
         """根据项目技术栈智能筛选教训：相关领域优先，兼顾通用教训。
 
         策略：
@@ -1083,6 +1088,12 @@ class RetrievalMixin:
         Recall eligibility (auto_inject): only trusted lessons are ranked —
         pending, superseded and archived rows never take a slot. ``_dropped``
         (internal) collects ``(row, Eligibility)`` for every row left out.
+
+        ``open_item_cues`` (the ``get_relevant_knowledge`` tool): after the
+        pinned lessons, Owner-reviewed lessons related to the project's open
+        handoff items (see :meth:`_lessons_of_open_items`) take up to half of
+        the remaining slots; the rest follow the buckets below. Without open
+        items the order is the same as without the flag.
         """
         all_lessons = self.get_lessons(
             limit=None,
@@ -1133,6 +1144,16 @@ class RetrievalMixin:
         pinned_ids = {id(lesson) for lesson in pinned}
         slots = limit - len(pinned)
 
+        # Lessons of the project's open items (focus, next steps, blockers)
+        # come next, in up to half of the remaining slots.
+        led: list[dict] = []
+        if open_item_cues and project_folder and slots > 0:
+            led = self._lessons_of_open_items(
+                [lesson for lesson in reversed(all_lessons) if id(lesson) not in pinned_ids],
+                project_folder, (slots + 1) // 2)
+            pinned_ids |= {id(lesson) for lesson in led}
+            slots -= len(led)
+
         # 分桶：相关领域 / 通用 / 其他（支持多标签 domain）
         relevant = []
         universal = []
@@ -1150,7 +1171,7 @@ class RetrievalMixin:
 
         # 按比例分配: 相关领域占 60%, 通用 30%, 其他 10%
         # 空桶的 slots 回收给非空桶，避免大量浪费
-        result = list(pinned)
+        result = list(pinned) + led
         if slots > 0:
             n_relevant = min(len(relevant), max(1, int(slots * 0.6)))
             n_universal = min(len(universal), max(1, int(slots * 0.3)))
@@ -1163,6 +1184,40 @@ class RetrievalMixin:
         # with _update_access=False and therefore did not sanitize. Idempotent
         # if get_lessons already sanitized (placeholder has no enc: prefix).
         return self._display_sanitize(result[:limit], "lesson")
+
+    def _lessons_of_open_items(self, lessons: list[dict], project_folder: str,
+                               limit: int) -> list[dict]:
+        """Up to ``limit`` Owner-reviewed lessons that mention the project's open items.
+
+        ``lessons`` is newest first. The cue is the open focus, next steps and
+        blockers (closed ones left out, as in the resume brief); a lesson
+        mentions it when its text (the text the brief's index ranks by,
+        ``applies_when`` included) has at least ``OPEN_ITEM_MIN_TERMS``
+        different cue terms. More terms first, then newer. Unreviewed lessons
+        are never moved up. Nothing on any failure to read the open items.
+        """
+        from . import brief_index as _brief_index
+        from . import open_loops as _open_loops
+        from .contexts import _resume_index_text
+
+        if limit <= 0:
+            return []
+        try:
+            cue = _brief_index.cue_terms(_open_loops.cue_texts(self, project_folder))
+        except Exception:
+            return []
+        if not cue:
+            return []
+        count = _brief_index.cue_counter(cue)
+        scored: list[tuple[int, int, dict]] = []
+        for position, lesson in enumerate(lessons):
+            if not _recall_policy.is_owner_reviewed(lesson):
+                continue
+            terms = count(_resume_index_text(lesson))
+            if terms >= OPEN_ITEM_MIN_TERMS:
+                scored.append((-terms, position, lesson))
+        scored.sort(key=lambda entry: (entry[0], entry[1]))
+        return [lesson for _terms, _position, lesson in scored[:limit]]
 
     def get_knowledge_inheritance(
         self,

@@ -3885,6 +3885,27 @@ def _enter_guarded_read(eng):
     return mode, _ACTIVE_READ_MODES.set(scoped)
 
 
+def one_guarded_read(eng):
+    """A context in which the guarded reads of ``eng`` count as nested in one read.
+
+    For a caller outside any public read (a hook) that makes many guarded
+    reads in a row: the store mode is checked once on entry instead of once
+    per read. Inside a running read it adds nothing.
+    """
+    from contextlib import contextmanager
+
+    @contextmanager
+    def scope():
+        _mode, token = _enter_guarded_read(eng)
+        try:
+            yield
+        finally:
+            if token is not None:
+                _ACTIVE_READ_MODES.reset(token)
+
+    return scope()
+
+
 def _non_quarantining_read_guard(method):
     import functools
 

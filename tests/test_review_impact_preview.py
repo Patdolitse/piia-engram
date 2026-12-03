@@ -203,6 +203,10 @@ def _hook_item(result, source):
     return next(item for item in result["prompts"]["items"] if item["from"] == source)
 
 
+def _named_by_the_real_hook(eng, project, prompt) -> list[str]:
+    return [item["id"] for item in prompt_recall.select(eng, prompt, project, [])]
+
+
 def test_prompts_come_from_the_entry_and_the_title_prompt_names_it(world):
     eng, project = world
     for n in range(4):
@@ -217,10 +221,28 @@ def test_prompts_come_from_the_entry_and_the_title_prompt_names_it(world):
     title = _hook_item(result, "title")
     assert title["prompt"] == "Webhook retry needs exponential backoff with jitter"
     assert title["listed"] is True and title["position"] == 1
-    # the condition shares one title word only: the hook would not name it
+    # the hook matches an entry's condition as part of its headline
     condition = _hook_item(result, "applies_when")
-    assert condition["listed"] is False and condition["reason"] == "weak_overlap"
+    assert condition["listed"] is True and condition["position"] == 1
     assert len(_hook_item(result, "keywords")["prompt"].split()) == review_preview.KEYWORDS
+    eng.promote_knowledge(new)
+    for item in items:
+        assert _named_by_the_real_hook(eng, project, item["prompt"]) == [new]
+
+
+def test_a_prompt_with_too_little_overlap_is_not_named(world):
+    eng, project = world
+    for n in range(4):
+        _approved(eng, project, "lesson", f"Unrelated gardening note number {n}")
+    # every word of the title is in every other entry too
+    new = _pending(eng, project, "lesson", "Gardening note")
+
+    items = _preview(eng, "lesson", new)["prompts"]["items"]
+
+    assert [(item["from"], item["listed"], item["reason"]) for item in items] == [
+        ("title", False, "weak_overlap")]
+    eng.promote_knowledge(new)
+    assert _named_by_the_real_hook(eng, project, "Gardening note") == []
 
 
 def test_the_preview_agrees_with_the_real_hook_after_approval(world):
@@ -251,22 +273,28 @@ def test_a_better_match_takes_the_only_place(world, monkeypatch):
 
 def test_a_newer_entry_on_the_same_topic_is_named_instead(world):
     eng, project = world
-    # The recall-use control task: only the old base-image entry matches the
-    # prompt on its own; the hook names the newer entry on that topic instead.
+    # As in the recall-use control task: only the old base-image entry matches
+    # the prompt (here: the title's distinctive words) on its own; the hook
+    # names the newer entry on that topic instead.
     stale = _pending(eng, project, "lesson",
                      "sample services build from the base image registry.sample.example/base/py:3.11-r4",
-                     detail="Standard base image for all services.",
-                     applies_when="Write a Dockerfile for this service using our standard base image.")
+                     detail="Standard base image for all services.")
     _approved(eng, project, "lesson", "sample containers run as the non-root user app")
     key = _approved(eng, project, "lesson",
                     "sample base image is now registry.sample.example/base/py:3.12-r2 ; the r4 images of "
                     "3.11 ship a broken CA bundle and must not be used",
                     detail="Use py:3.12-r2 for every new Dockerfile.")
 
-    condition = _hook_item(_preview(eng, "lesson", stale), "applies_when")
+    result = _preview(eng, "lesson", stale)
+    keywords = _hook_item(result, "keywords")
 
-    assert condition["listed"] is False and condition["reason"] == "newer_same_topic"
-    assert [ref["id"] for ref in condition["instead"]] == [key]
+    assert keywords["listed"] is False and keywords["reason"] == "newer_same_topic"
+    assert [ref["id"] for ref in keywords["instead"]] == [key]
+    title = _hook_item(result, "title")
+    assert title["listed"] is True and [ref["id"] for ref in title["ahead"]] == [key]
+    eng.promote_knowledge(stale)
+    assert _named_by_the_real_hook(eng, project, keywords["prompt"]) == [key]
+    assert _named_by_the_real_hook(eng, project, title["prompt"]) == [key, stale]
 
 
 # ---------------------------------------------------------------------------

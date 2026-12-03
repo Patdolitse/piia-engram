@@ -24,12 +24,21 @@ Same topic
     weighted by their rarity among all headlines, are at least
     ``SAME_TOPIC_SHARE`` present in the newer one, with at least
     ``SAME_TOPIC_MIN_SHARED`` shared words that are not in every headline.
+Open items
+    Whether a prompt is answered from the project's open handoff items as well
+    (:func:`wants_open_items`): it plainly picks up earlier work (a phrase of
+    ``_CONTINUATION_PHRASES`` / ``_CONTINUATION_CJK`` in its first
+    ``CONTINUATION_SCAN_CHARS`` characters), or it is short: at most
+    ``SHORT_PROMPT_CHARS`` characters and ``SHORT_PROMPT_UNITS`` informative
+    units, and more than a greeting or an acknowledgement. A slash command
+    never is. Each open item is then matched like a prompt, with the same gate.
 """
 
 from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from typing import Iterable, Sequence
 
 #: Prompt characters looked at; the rest of a very long prompt is ignored.
@@ -43,6 +52,11 @@ BODY_WEIGHT = 0.5
 CJK_UNIT = 0.5
 SAME_TOPIC_SHARE = 0.5
 SAME_TOPIC_MIN_SHARED = 2
+#: Prompt characters a continuation phrase is looked for in.
+CONTINUATION_SCAN_CHARS = 80
+#: A prompt this long or shorter, with this few informative units, is short.
+SHORT_PROMPT_CHARS = 40
+SHORT_PROMPT_UNITS = 3.0
 
 _STOP_WORDS = frozenset("""
 about above after again all also and any are because been before being below between both but
@@ -63,6 +77,23 @@ _CJK_STOP_BIGRAMS = frozenset("""
 一下 一个 如何 怎么 什么 可以 需要 修改 添加 文件 代码 问题 现在 然后 没有 不是 还是 或者 以及
 进行 使用 实现 功能 时候 处理 增加 看看 继续 帮忙 一些 这样 那样 已经 应该 能否 能不
 """.split())
+
+# A prompt that plainly picks up earlier work (looked for near its start).
+_CONTINUATION_PHRASES = re.compile(
+    r"\b(?:continue|continuing|carry on|go on|keep going|resume|pick up where|pick it up|"
+    r"where we left off|where were we|left off|last time|last session|previous session|"
+    r"as planned|next step|let'?s start|get started|start working|proceed|what'?s next)\b"
+)
+_CONTINUATION_CJK = ("继续", "接着", "接上次", "接下来", "上次", "上一次", "上回", "下一步",
+                     "开始做", "开始吧", "开干", "按计划", "照计划", "没做完", "剩下的")
+# A prompt made of these alone says nothing about the work (a greeting, an acknowledgement).
+_ACK_WORDS = re.compile(
+    r"\b(?:ok|okay|k|kk|yes|yeah|yep|yup|sure|no|nope|thanks|thank|thx|ty|you|cool|nice|great|"
+    r"good|perfect|fine|hi|hello|hey|done|got|it|understood|agreed|alright|right|lol|wow|awesome)\b"
+)
+_ACK_CJK = ("知道了", "太好了", "没问题", "谢谢", "多谢", "感谢", "好的", "好吧", "好滴", "收到", "明白",
+            "了解", "可以", "你好", "不错", "很好", "辛苦", "是的", "行", "嗯", "哦", "对", "好")
+_WORD_OR_CJK = re.compile(r"[0-9a-z]|[一-鿿]")
 
 _CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 _WORD = re.compile(r"[a-z0-9]+")
@@ -107,15 +138,18 @@ def tokens(text: str) -> dict[str, float]:
 
 
 class Entries:
-    """``(head, body)`` entries, tokenized on first use and kept for further prompts.
+    """``(head, body)`` entries, tokenized on first use and kept for further queries.
 
-    The prompt hook ranks one prompt; the review preview ranks a few prompts
-    against the same entries and tokenizes them once.
+    The prompt hook ranks the prompt and, for a short or continuing prompt, each
+    open item; the review preview ranks a few prompts. Each entry is tokenized
+    once, at the first query that passes the word gate, so a query too short to
+    match anything costs nothing.
     """
 
     def __init__(self, entries: Sequence[tuple[str, str]]):
         self._entries = list(entries)
         self._tokenized: tuple[list[dict[str, float]], list[dict[str, float]]] | None = None
+        self._topics: "SameTopic | None" = None
 
     def __len__(self) -> int:
         return len(self._entries)
@@ -127,6 +161,12 @@ class Entries:
             bodies = [tokens((body or "")[:MAX_BODY_CHARS]) for _head, body in self._entries]
             self._tokenized = (heads, bodies)
         return self._tokenized
+
+    def same_topic(self) -> "SameTopic":
+        """The same-topic check over these headlines, built once."""
+        if self._topics is None:
+            self._topics = SameTopic((), tokenized=self.tokenized()[0])
+        return self._topics
 
     def rank(self, prompt: str) -> list[tuple[int, float]]:
         return rank(prompt, self)
@@ -147,8 +187,8 @@ def rank(prompt: str, entries: "Sequence[tuple[str, str]] | Entries") -> list[tu
     heads, bodies = entries.tokenized()
     frequency: dict[str, int] = {}
     for head_tokens, body_tokens in zip(heads, bodies):
-        for token in set(head_tokens) | set(body_tokens):
-            if token in query:
+        for token in query:
+            if token in head_tokens or token in body_tokens:
                 frequency[token] = frequency.get(token, 0) + 1
     if not frequency:
         return []
@@ -176,7 +216,7 @@ def rank(prompt: str, entries: "Sequence[tuple[str, str]] | Entries") -> list[tu
 class SameTopic:
     """Which newer headline covers an older one (see "Same topic" above)."""
 
-    def __init__(self, heads: Sequence[str], *, tokenized: Sequence[dict[str, float]] | None = None):
+    def __init__(self, heads: Sequence[str] = (), *, tokenized: Sequence[dict[str, float]] | None = None):
         self._heads = list(tokenized) if tokenized is not None else [tokens(head or "") for head in heads]
         frequency: dict[str, int] = {}
         for head in self._heads:
@@ -198,6 +238,41 @@ class SameTopic:
         if len(shared) < SAME_TOPIC_MIN_SHARED:
             return False
         return sum(self._rarity[token] * old[token] for token in shared) / total >= SAME_TOPIC_SHARE
+
+
+def _folded(prompt: str) -> str:
+    text = unicodedata.normalize("NFKC", prompt or "").replace("\u2019", "'").casefold()
+    return " ".join(text.split())
+
+
+def continues_earlier_work(prompt: str) -> bool:
+    """The prompt plainly picks up earlier work: a continuation phrase near its start."""
+    head = _folded(prompt)[:CONTINUATION_SCAN_CHARS]
+    return bool(_CONTINUATION_PHRASES.search(head)) or any(phrase in head for phrase in _CONTINUATION_CJK)
+
+
+def says_nothing(prompt: str) -> bool:
+    """Nothing but greetings, acknowledgements, punctuation and spaces."""
+    rest = _ACK_WORDS.sub(" ", _folded(prompt))
+    for phrase in _ACK_CJK:
+        rest = rest.replace(phrase, " ")
+    return not _WORD_OR_CJK.search(rest)
+
+
+def is_short(prompt: str) -> bool:
+    """Few characters, few informative words, and more than an acknowledgement."""
+    text = " ".join((prompt or "").split())
+    if not text or len(text) > SHORT_PROMPT_CHARS or says_nothing(text):
+        return False
+    return sum(tokens(text).values()) <= SHORT_PROMPT_UNITS
+
+
+def wants_open_items(prompt: str) -> bool:
+    """Whether the project's open handoff items are a second cue for this prompt."""
+    text = (prompt or "").strip()
+    if not text or text.startswith("/"):
+        return False
+    return continues_earlier_work(text) or is_short(text)
 
 
 def one_line(text: object, limit: int) -> str:

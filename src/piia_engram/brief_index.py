@@ -111,6 +111,13 @@ def relevance(text: str, cue: frozenset) -> int:
     return _Matcher(cue).count(text) if cue else 0
 
 
+def cue_counter(cue: frozenset) -> Callable[[str], int]:
+    """:func:`relevance` for many texts against one cue (the matcher is built once)."""
+    if not cue:
+        return lambda text: 0
+    return _Matcher(cue).count
+
+
 def select(
     rows: Sequence[Any],
     cue: frozenset,

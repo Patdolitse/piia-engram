@@ -253,8 +253,11 @@ staged 条目始终在你掌控之中：
   表示你在 `engram review` 里批准过、用 `engram confirm` 确认过或置顶过这条，且之后内容
   没有被修改；`auto-extracted, unreviewed` 表示当前内容还没有人审核过（AI 经 MCP 做的确认不算）。条目带 `applies_when` 时，
   会显示在这一行里。正文用 `search_knowledge` 查一次即可取得。在 Claude Code 里，
-  每次提问时运行的 hook 会把与提问相符的 `approved` 条目标题加进上下文，最多三条；
+  每次提问时运行的 hook 会把与提问相符的 `approved` 条目标题加进上下文，最多三条
+  （提问很短或明显在接着之前的工作时，也会列出与本项目交接里尚未关闭的事项相符的条目）；
   详见 [Claude Code](integrations/claude-code.md)。
+- `get_relevant_knowledge` 会把与本项目交接里尚未关闭的事项（焦点、下一步、卡点）
+  相关的 `approved` 经验排在前面。用 `engram loops close` 关闭的事项不算。
 - `search_knowledge` 把待审条目单独列在 `pending` 分组里（每条标
   `pending_untrusted`），不和结果混排；被取代的条目默认不返回，传
   `include_superseded=true` 时单独分组返回。`{"tier": "archived"}` 过滤返回空；
