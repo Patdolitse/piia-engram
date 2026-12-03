@@ -6,6 +6,20 @@ All notable changes to Engram are documented in this file. For detailed release 
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Claude Code and Codex: when a hook adds a resume brief or memory titles, you see one line that starts with `◆ Engram`. It is shown to you only, not given to the model. `ENGRAM_PRESENCE=off` turns it off.
+- Claude Code: Engram can show in the status line whether the session got a brief, how many prompts got a hint and how many proposals wait for review. `engram setup` asks before adding it and never replaces a status line of your own; `engram statusline --segment` prints the same text for use inside yours.
+- `engram activity` summarises what Engram delivered lately: briefs, prompt hints and reads made by the AI. The browser Dock has a matching Activity page.
+- The review window title shows today's hints and the number of proposals to review.
+- A local activity record backs these views. It notes when a brief or a hint was delivered and when an AI called a read tool: the time, the client, counts, entry IDs, the session ID and the project name; never prompt text or entry content. It stays on your machine, is never sent anywhere and is removed after 90 days. `ENGRAM_ACTIVITY_LOG=off` turns it off.
+
+### Changed
+
+- **Behavior change:** the default instruction block and the server instructions ask the AI to say so in half a sentence when a memory from Engram changed what it did. An unedited earlier block is replaced; an edited one is left alone.
+
 ## [4.31.0] - 2026-12-03
 
 ### Added

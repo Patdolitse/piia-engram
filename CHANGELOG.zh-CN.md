@@ -6,6 +6,20 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/)。版本号遵循[语义化版本](https://semver.org/)。
 
+## [Unreleased]
+
+### 新增
+
+- Claude Code 与 Codex：hook 加入续接简报或记忆标题时，你会看到一行以 `◆ Engram` 开头的标识。只给你看，不进模型。`ENGRAM_PRESENCE=off` 关闭。
+- Claude Code：Engram 可以在状态栏显示本会话是否载入了简报、有几次提问得到提示、有多少提案待审。`engram setup` 会先询问再安装，不覆盖你自己的状态栏；`engram statusline --segment` 输出同样的文字，供你加进自己的状态栏。
+- `engram activity` 汇总 Engram 最近送达了什么：简报、提问提示和 AI 的主动读取。网页 Dock 有对应的“活动”页。
+- 审核窗口的标题显示今天的提示次数和待审提案数。
+- 这些视图来自一份本机活动记录。它记下何时送达了简报或提示、AI 何时调用了读取工具：时间、客户端、条数、条目 ID、会话 ID 和项目名；不记提示词，不记条目正文。记录只留在你的机器上，从不发送，90 天后删除。`ENGRAM_ACTIVITY_LOG=off` 关闭。
+
+### 变更
+
+- **行为变化：** 默认指令块和服务端说明要求 AI 在 Engram 的记忆改变了它的做法时，用半句话注明出处。未改动过的旧默认块会被替换，你改过的不动。
+
 ## [4.31.0] - 2026-12-03
 
 ### 新增
