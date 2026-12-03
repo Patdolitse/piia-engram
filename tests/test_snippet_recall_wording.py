@@ -4,7 +4,7 @@
   earlier work or when past preferences / decisions matter, and say that new
   tasks and plain technical questions need none;
 * they keep the write guidance but no longer say "at the end of every session";
-* the strict snippets are unchanged;
+* the strict snippets are unchanged (apart from the later source-note line);
 * a default snippet installed by 4.30.0 is refreshed by setup and doctor --fix,
   and a block the Owner edited is left byte-for-byte alone.
 
@@ -176,7 +176,12 @@ def test_default_snippet_names_only_default_surface_tools(tool_id, lang):
 @pytest.mark.parametrize("tool_id", _TOOLS)
 @pytest.mark.parametrize("lang", ["zh", "en"])
 def test_strict_snippets_are_unchanged(tool_id, lang):
-    assert _fp(tool_id, lang, True) == _STRICT_4300[(tool_id, lang)]
+    # Apart from the source-note line added later, the strict text is 4.30.0's.
+    text = _snippet_inner(tool_id, _instruction_snippet_text(tool_id, lang, strict=True))
+    note = [line for line in text.split("\n") if "per Engram:" in line or "据 Engram：" in line]
+    assert len(note) == 1
+    without_note = "\n".join(line for line in text.split("\n") if line != note[0])
+    assert _snippet_fingerprint(without_note) == _STRICT_4300[(tool_id, lang)]
 
 
 # ---------------------------------------------------------------------------

@@ -417,6 +417,19 @@ _DISTILL_RULES_EN = (
     "then submit a revision with `supersedes=<old id>` instead of an unrelated new entry\n"
 )
 
+# Source note: when a memory from Engram shaped the answer, the AI says so in a
+# few words; it says nothing when none was used. The same sentence goes into the
+# default and the strict snippets and (English) into the served MCP instructions
+# (mcp_server.py). No braces: the snippets go through str.format.
+_SOURCE_NOTE_ZH = (
+    "当从 Engram 取到的记忆改变了你的做法时，用半句话说明出处，例如“（据 Engram：导出用 `;`）”。"
+    "没有用到就不提，不要编造出处。"
+)
+_SOURCE_NOTE_EN = (
+    "when a memory from Engram changes what you do, say so in half a sentence, e.g. "
+    "\"(per Engram: exports use `;`)\". Say nothing when you used none, and never invent a source."
+)
+
 # Default-mode guidance, the same for every client. Reads are for continuing
 # earlier work or when past preferences / decisions matter, not for every task;
 # writes are for content worth keeping, not for every session. No braces: the
@@ -425,6 +438,7 @@ _DEFAULT_SNIPPET_RULES_ZH = (
     "- **读取**：需要接续之前的工作时调用 `get_resume_brief`；需要历史偏好、经验或决策时调用 "
     "`get_user_context` 或 `search_knowledge`；用户问起历史对话（“我刚才/之前问过什么”、“上次聊到哪”）"
     "时调用 `get_recent_context`。新任务、明确指令、纯技术问题直接做，不必调用。\n"
+    "- **注明出处**：" + _SOURCE_NOTE_ZH + "\n"
     "- **写入**：只在出现值得长期保留的内容时写入：可复用的经验用 `add_lesson`，"
     "带理由的决策用 `add_decision`。没有这类内容就不写。\n"
     "- **保存进度**：用户要求保存，或一段工作暂停、之后还要接续时，调用 `wrap_up_session`；"
@@ -436,6 +450,7 @@ _DEFAULT_SNIPPET_RULES_EN = (
     "asks about past conversations (\"what did I just ask\", \"where did we leave off\"), call "
     "`get_recent_context`. New tasks, explicit instructions and plain technical questions need "
     "none of these.\n"
+    "- **Credit the source**: " + _SOURCE_NOTE_EN + "\n"
     "- **Write**: only when something worth keeping comes up: a reusable lesson goes to "
     "`add_lesson`, a decision with its reasoning to `add_decision`. Otherwise write nothing.\n"
     "- **Save progress**: when the user asks, or when work pauses and will be resumed later, "
@@ -517,6 +532,7 @@ _STRICT_SNIPPET_BODY = {
         "Owner 用本地 `engram review` 命令审批后才生效。\n\n"
         "- 会话开始需要接续上一轮工作时，调用 `get_resume_brief`；涉及历史偏好或跨会话连续性时，"
         "调用 `get_user_context` 或 `search_knowledge`。新任务、明确指令、纯技术问题直接做。\n"
+        "- " + _SOURCE_NOTE_ZH + "\n"
         "- 只提案值得长期保留的内容，一条一个主张：先用 `search_knowledge` 查重；在 domain 里写类型"
         "（type:rule、type:preference、type:project_fact、type:lesson 或 type:decision），"
         "在 detail 里写为什么值得保留。\n"
@@ -536,6 +552,7 @@ _STRICT_SNIPPET_BODY = {
         "- Session start: when resuming earlier work, call `get_resume_brief`; for past "
         "preferences or cross-session continuity, call `get_user_context` or `search_knowledge`. "
         "New tasks, explicit instructions and plain technical questions need neither.\n"
+        "- " + _SOURCE_NOTE_EN[0].upper() + _SOURCE_NOTE_EN[1:] + "\n"
         "- Propose only what is worth keeping, one claim per row: run `search_knowledge` first so "
         "you do not propose a duplicate; label the type in domain (type:rule, type:preference, "
         "type:project_fact, type:lesson or type:decision) and say in detail why it is worth keeping.\n"
@@ -562,7 +579,7 @@ _STRICT_CURSOR_HEADER = {
 }
 
 # Fingerprints (see _snippet_fingerprint) of every default snippet Engram has
-# shipped, v=1 and v=2 markers, v3.29.0 through 4.21.2, taken from the git history
+# shipped, v=1 and v=2 markers, v3.29.0 through 4.31.0, taken from the git history
 # of _INSTRUCTION_SNIPPETS. Text inside the markers (or a whole Cursor .mdc) that
 # matches none of these, nor a current default, is the Owner's own text: setup and
 # doctor --fix never overwrite it.
@@ -624,6 +641,16 @@ _KNOWN_DEFAULT_SNIPPET_FINGERPRINTS = frozenset({
     "ccb90809d2405f5f38c7dd527a718785757dc922d1546748de6cc6af6936fe70",  # codex en
     "93a6d6af2aaf8ad7fbb303f156b24583e9a211e8c64fdb133207f77bbbeeeb02",  # windsurf zh
     "7118814f4c73b2c5bd0cb58fdd55c63b5b9ca49a2ac0fcbcad91341d002b226e",  # windsurf en
+    # Defaults of 4.31.0 (the strict text is also 4.30.0's), before the source note.
+    # Claude Code, Codex and Windsurf share one marked block.
+    "5cdebd39c95c60f85e2aa00252506a901c17a08783fe234d38b924727982803c",  # marked block zh
+    "e35517a60ee524d5581ddf8c3f8b6d73e4df06c5e9cba641b88026873731a49e",  # marked block en
+    "0c61d1e444858e7356c456e33acce8e484923c6ddee606c2babcb81b4c001357",  # cursor zh
+    "46e7a11593fe4e0c6ca3d0e4f14cb7250a7202bc0a420dfcf8dc6adfdcb1cbcc",  # cursor en
+    "35f7569c77af6322e3c1240d455c3ee09157c6371782e24fe3db18b1edda3fb5",  # strict zh (marked block)
+    "1bddc6e45c2e89afa18cd4b5d84f397532c7ecce849de6414f159c9369971e06",  # strict en (marked block)
+    "567344b29329781ce2ce493ef881e0cefb098a8d8120aeb346f0254356b7a82b",  # cursor strict zh
+    "accc1b0e967e9e2a4aa2dfbb1b49fa6f0849ada789e0edab5b8685c4413da3b2",  # cursor strict en
 })
 # The strict (read + propose) texts among them: an older one of these is just an
 # older default to doctor, not "text that auto-saves".
@@ -636,6 +663,10 @@ _KNOWN_STRICT_SNIPPET_FINGERPRINTS = frozenset({
     "2fbcf7073e6504731c1b9b507d9e8dcfe6d1e23abf978c31f254c0ac3168052b",
     "0d2d5bc68d407b10a8037f67bf4bc29e280f9cbfa24c0ca32997d6021e1da4b7",
     "c2e4d289195e4bf32ed1a26ad21922777c408d35b148a7f1d250c4d65a6cac04",
+    "35f7569c77af6322e3c1240d455c3ee09157c6371782e24fe3db18b1edda3fb5",
+    "1bddc6e45c2e89afa18cd4b5d84f397532c7ecce849de6414f159c9369971e06",
+    "567344b29329781ce2ce493ef881e0cefb098a8d8120aeb346f0254356b7a82b",
+    "accc1b0e967e9e2a4aa2dfbb1b49fa6f0849ada789e0edab5b8685c4413da3b2",
 })
 
 

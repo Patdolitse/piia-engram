@@ -40,7 +40,11 @@ quietly watching your machine. Engram is three things working together:
    single source of truth, and it belongs to you.
 2. **A set of MCP tools** your AI clients can call to read and write that store.
 3. **Instruction rules** in your tools' global config (e.g. `~/.claude/CLAUDE.md`,
-   `AGENTS.md`) that tell the AI *when* to call those tools.
+   `AGENTS.md`) that tell the AI *when* to call those tools. The default rules
+   also ask the AI to say so briefly when a memory from Engram changed what it
+   did — for example "(per Engram: exports use `;`)" — and to stay silent when
+   it used none. `engram setup` and `engram doctor --fix` bring an unedited
+   default block up to date; a block you edited is left as it is.
 
 So when something looks "automatic," what actually happened is: your AI tool —
 following its instruction rules — chose to call an Engram MCP tool, which read

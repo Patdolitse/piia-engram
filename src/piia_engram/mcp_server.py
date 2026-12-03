@@ -1466,6 +1466,13 @@ def _recording_read(fn):
     return recorded
 
 
+# Source note, the same sentence the instruction snippets carry (setup_wizard.py).
+_SOURCE_NOTE_INSTRUCTION = (
+    "- When a memory from Engram changes what you do, say so in half a sentence, e.g.\n"
+    "  \"(per Engram: exports use `;`)\". Say nothing when you used none, and never invent\n"
+    "  a source.\n"
+)
+
 _DEFAULT_SERVER_INSTRUCTIONS = (
     "Engram — the user's personal memory layer across all AI tools.\n\n"
     "Identity changes: update_identity only creates pending proposals in every mode. "
@@ -1482,6 +1489,7 @@ _DEFAULT_SERVER_INSTRUCTIONS = (
     "- Learned something reusable → memory_store(kind='lesson', content_json=...)\n"
     "- Decision made → memory_store(kind='decision', content_json=...)\n"
     "- Conversation end → wrap_up_session\n\n"
+    + _SOURCE_NOTE_INSTRUCTION + "\n"
     "What to keep:\n"
     "- Only what stays useful later; not today's progress, to-dos or temporary state.\n"
     "- Relative dates (\"yesterday\", \"next week\"): write the actual date only when you can\n"
@@ -1503,6 +1511,7 @@ _STRICT_SERVER_INSTRUCTIONS = (
     "Engram — the user's personal memory layer across all AI tools.\n\n"
     "This store runs with ENGRAM_APPROVAL=strict: the Owner approves every memory.\n\n"
     "- Read freely: get_user_context, search_knowledge, get_relevant_knowledge.\n"
+    + _SOURCE_NOTE_INSTRUCTION +
     "- Write only as a proposal: one claim per row (add_lesson / add_decision / memory_store),\n"
     "  searched first so you do not propose a duplicate, and only when it is worth keeping.\n"
     "- Label every proposal with its type in domain (type:rule, type:preference,\n"
