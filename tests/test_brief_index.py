@@ -127,16 +127,33 @@ def test_owner_review_is_what_makes_an_entry_approved(world):
 # ---------------------------------------------------------------------------
 
 
-def test_at_most_one_unreviewed_entry_and_it_comes_after_the_approved_ones(world):
+def test_a_store_of_unreviewed_entries_still_fills_the_index(world):
+    eng, project = world
+    lessons_added = [_auto(eng, project, "lesson", f"Auto note number {i}") for i in range(5)]
+    decisions_added = [_auto(eng, project, "decision", f"Auto question {i}") for i in range(5)]
+
+    brief = _brief(eng, project)
+    lessons, decisions = _section(brief["markdown"], LESSONS), _section(brief["markdown"], DECISIONS)
+
+    assert len(lessons) == 3 and len(decisions) == 3
+    assert all(UNREVIEWED in line and "not an established fact" in line for line in lessons + decisions)
+    # the newest three, newest first
+    assert [next(i for i in lessons_added if i in line) for line in lessons] == lessons_added[:1:-1]
+    assert [next(i for i in decisions_added if i in line) for line in decisions] == decisions_added[:1:-1]
+    assert "Resumed 6 memories" in brief["markdown"]
+
+
+def test_approved_entries_come_first_and_unreviewed_ones_fill_the_rest(world):
     eng, project = world
     approved = _approved(eng, project, "lesson", "Oldest but reviewed")
     autos = [_auto(eng, project, "lesson", f"Auto note number {i}") for i in range(3)]
 
     lessons = _section(_brief(eng, project)["markdown"], LESSONS)
 
-    assert len(lessons) == 2
-    assert approved in lessons[0] and APPROVED in lessons[0]
-    assert autos[-1] in lessons[1] and UNREVIEWED in lessons[1]  # the newest unreviewed one
+    assert len(lessons) == 3
+    assert approved in lessons[0] and f"; {APPROVED})" in lessons[0]
+    assert autos[2] in lessons[1] and autos[1] in lessons[2]  # then the newest unreviewed ones
+    assert UNREVIEWED in lessons[1] and UNREVIEWED in lessons[2]
 
 
 def test_no_more_than_three_entries_per_kind(world):
@@ -172,18 +189,34 @@ def test_an_older_entry_related_to_the_current_task_is_listed(world):
     assert related in lessons[0]  # most related first
 
 
-def test_a_related_unreviewed_entry_still_takes_only_one_place(world):
+def test_unreviewed_entries_are_ranked_by_the_task_too(world):
     eng, project = world
-    for text in ("Docs use sentence case", "Icons ship as svg", "Changelog lists newest first"):
-        _approved(eng, project, "lesson", text)
-    hits = [_auto(eng, project, "lesson", f"Webhook retries note {i}") for i in range(3)]
+    approved = _approved(eng, project, "lesson", "Docs use sentence case")
+    related = _auto(eng, project, "lesson", "Webhook retries need an idempotency key")
+    for text in ("Icons ship as svg", "Changelog lists newest first", "Tabs are four spaces"):
+        _auto(eng, project, "lesson", text)
     eng.save_project_snapshot(project, {"current_state": {"current_focus": "Fix webhook retries"}})
 
     lessons = _section(_brief(eng, project)["markdown"], LESSONS)
 
     assert len(lessons) == 3
-    assert [UNREVIEWED in line for line in lessons] == [False, False, True]
-    assert hits[-1] in lessons[2]
+    assert approved in lessons[0]  # approved first, even when less related
+    assert related in lessons[1] and UNREVIEWED in lessons[1]
+
+
+def test_approved_entries_are_not_displaced_by_related_unreviewed_ones(world):
+    eng, project = world
+    approved = [_approved(eng, project, "lesson", text)
+                for text in ("Docs use sentence case", "Icons ship as svg", "Changelog lists newest first")]
+    for i in range(3):
+        _auto(eng, project, "lesson", f"Webhook retries note {i}")
+    eng.save_project_snapshot(project, {"current_state": {"current_focus": "Fix webhook retries"}})
+
+    lessons = _section(_brief(eng, project)["markdown"], LESSONS)
+
+    assert len(lessons) == 3
+    assert all(f"; {APPROVED})" in line for line in lessons)
+    assert {next(i for i in approved if i in line) for line in lessons} == set(approved)
 
 
 def test_a_pending_proposal_is_never_listed(world):
@@ -205,8 +238,13 @@ def test_select_orders_by_relevance_then_review_then_recency():
     kwargs = {"text_of": lambda r: r["text"], "reviewed": lambda r: r["reviewed"]}
 
     cue = brief_index.cue_terms(["fix webhook retries"])
-    assert [r["id"] for r in brief_index.select(newest_first, cue, **kwargs)] == ["id4", "id1", "id2"]
+    assert [r["id"] for r in brief_index.select(newest_first, cue, **kwargs)] == ["id4", "id1", "id3"]
     assert [r["id"] for r in brief_index.select(newest_first, frozenset(), **kwargs)] == ["id1", "id3", "id4"]
+    # fewer reviewed rows than places: unreviewed rows fill up, the related ones first
+    fewer = [row for row in newest_first if row["id"] != "id3"]
+    assert [r["id"] for r in brief_index.select(fewer, cue, **kwargs)] == ["id4", "id1", "id2"]
+    only_unreviewed = [row for row in newest_first if not row["reviewed"]] + [row(6, "docs", False)]
+    assert [r["id"] for r in brief_index.select(only_unreviewed, frozenset(), **kwargs)] == ["id2", "id5", "id6"]
     assert brief_index.cue_terms(["unknown", "", None]) == frozenset()
 
 
@@ -351,6 +389,7 @@ def test_choosing_by_relevance_reads_and_scopes_each_row_once(world, monkeypatch
     assert "pending_review" in brief["markdown"] and LESSONS in brief["markdown"]
     assert reads == {"get_lessons": 1, "get_decisions": 1}
     assert len(scoped) == len(set(scoped)) == 13  # 7 lessons + 6 decisions, once each
+    assert len(_section(brief["markdown"], DECISIONS)) == 3
 
 
 def test_index_lines_are_one_line_and_bounded(world):

@@ -70,11 +70,7 @@ class TestBriefBrandLine:
 
         md = e.get_resume_brief(project_folder=str(project))["markdown"]
 
-        # The count is what the brief lists: these entries were saved the default
-        # way (nobody reviewed them), and the index lists one such lesson and one
-        # such decision.
-        assert "[Engram] Resumed 2 memories from MyProj" in md
-        assert md.count("(id: ") == 2
+        assert "[Engram] Resumed 3 memories from MyProj" in md
         # The brand line must LEAD the content (before the handoff hero) and stay
         # inside the wrapper.
         assert md.startswith('<engram-resume priority="high">\n')

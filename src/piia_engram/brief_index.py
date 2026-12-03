@@ -14,7 +14,6 @@ import re
 from typing import Any, Callable, Iterable, Sequence
 
 MAX_PER_SECTION = 3
-MAX_UNREVIEWED_PER_SECTION = 1
 MAX_TITLE_CHARS = 240
 MAX_CUE_TERMS = 32
 _SCAN_CHARS = 1200  # per row; a title and the start of the body are enough to rank
@@ -116,38 +115,26 @@ def select(
     reviewed: Callable[[Any], bool],
     pinned: Callable[[Any], bool] = lambda row: False,
     limit: int = MAX_PER_SECTION,
-    max_unreviewed: int = MAX_UNREVIEWED_PER_SECTION,
 ) -> list:
     """The few rows the index lists, in listing order.
 
-    ``rows`` is newest first. Order of preference: Owner-pinned, more cue terms
-    mentioned, Owner-reviewed, newer. Unreviewed rows take at most
-    ``max_unreviewed`` places and are listed after the reviewed ones. Without a
-    cue this is the newest rows, reviewed ones first.
+    ``rows`` is newest first. Owner-reviewed rows come first; unreviewed rows
+    fill the places that are left. Inside each of the two groups: Owner-pinned,
+    then more cue terms mentioned, then newer. Without a cue this is the newest
+    rows, reviewed ones first.
     """
     matcher = _Matcher(cue) if cue else None
     is_reviewed = [bool(reviewed(row)) for row in rows]
     ranked = sorted(
         range(len(rows)),
         key=lambda i: (
+            0 if is_reviewed[i] else 1,
             0 if pinned(rows[i]) else 1,
             -matcher.count(text_of(rows[i])) if matcher else 0,
-            0 if is_reviewed[i] else 1,
             i,
         ),
     )
-    chosen: list[int] = []
-    unreviewed_taken = 0
-    for i in ranked:
-        if len(chosen) >= limit:
-            break
-        if not is_reviewed[i]:
-            if unreviewed_taken >= max_unreviewed:
-                continue
-            unreviewed_taken += 1
-        chosen.append(i)
-    listed = [i for i in chosen if is_reviewed[i]] + [i for i in chosen if not is_reviewed[i]]
-    return [rows[i] for i in listed]
+    return [rows[i] for i in ranked[:max(0, int(limit))]]
 
 
 def one_line(text: Any, limit: int = MAX_TITLE_CHARS) -> str:

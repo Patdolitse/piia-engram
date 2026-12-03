@@ -98,16 +98,10 @@ def tokens(text: str) -> set[str]:
 # ---------------------------------------------------------------------------
 
 
-# What the Owner's review leaves on a row. The resume brief lists at most one
-# row without it per kind, so the seeded rows carry it and the brief can show
-# every trusted row; it makes no row eligible (see recall_policy.is_owner_reviewed).
-_OWNER_REVIEWED = {"confirmation_source": "human"}
-
-
 def _lesson(rid: str, token: str, **kw) -> dict:
     row = {"id": rid, "summary": f"{TOPIC} {token} lesson", "detail": f"{TOPIC} detail",
            "domain": "testing", "status": "active", "tier": "verified",
-           "timestamp": "2026-10-01T00:00:00", "provenance": dict(_OWNER_REVIEWED)}
+           "timestamp": "2026-10-01T00:00:00"}
     row.update(kw)
     return row
 
@@ -115,7 +109,7 @@ def _lesson(rid: str, token: str, **kw) -> dict:
 def _decision(rid: str, token: str, **kw) -> dict:
     row = {"id": rid, "question": f"{TOPIC} {token} question", "choice": f"{token} choice",
            "domain": "testing", "status": "active", "tier": "verified",
-           "timestamp": "2026-10-01T00:00:00", "provenance": dict(_OWNER_REVIEWED)}
+           "timestamp": "2026-10-01T00:00:00"}
     row.update(kw)
     return row
 
