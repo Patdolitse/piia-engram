@@ -391,9 +391,14 @@ def _tool_configs() -> dict:
 _INSTRUCTION_MARKER = "<!-- piia-engram:auto-injected v=2 -->"
 _INSTRUCTION_MARKER_END = "<!-- /piia-engram -->"
 
-# v3.31 P0: every cross-tool snippet MUST instruct AI to call
-# `get_resume_brief` at session start. This is the marker doctor uses
-# to detect stale (v=1) snippets that lack the auto-resume directive.
+# v3.31 P0: every cross-tool snippet names `get_resume_brief` as the way to
+# resume earlier work. This is the marker doctor uses to detect stale (v=1)
+# snippets that lack it.
+#
+# The marker version (v=2) names the block format, not the wording: a wording
+# change keeps v=2 and adds the previous defaults' fingerprints to
+# _KNOWN_DEFAULT_SNIPPET_FINGERPRINTS, which is what makes setup and
+# doctor --fix refresh an installed default and leave an edited block alone.
 _SNIPPET_FRESHNESS_MARKER = "get_resume_brief"
 
 # What to keep when distilling a memory (default snippets; the strict body says
@@ -412,6 +417,47 @@ _DISTILL_RULES_EN = (
     "then submit a revision with `supersedes=<old id>` instead of an unrelated new entry\n"
 )
 
+# Default-mode guidance, the same for every client. Reads are for continuing
+# earlier work or when past preferences / decisions matter, not for every task;
+# writes are for content worth keeping, not for every session. No braces: the
+# snippets go through str.format.
+_DEFAULT_SNIPPET_RULES_ZH = (
+    "- **读取**：需要接续之前的工作时调用 `get_resume_brief`；需要历史偏好、经验或决策时调用 "
+    "`get_user_context` 或 `search_knowledge`；用户问起历史对话（“我刚才/之前问过什么”、“上次聊到哪”）"
+    "时调用 `get_recent_context`。新任务、明确指令、纯技术问题直接做，不必调用。\n"
+    "- **写入**：只在出现值得长期保留的内容时写入：可复用的经验用 `add_lesson`，"
+    "带理由的决策用 `add_decision`。没有这类内容就不写。\n"
+    "- **保存进度**：用户要求保存，或一段工作暂停、之后还要接续时，调用 `wrap_up_session`；"
+    "不必每次会话结束都调用。\n"
+) + _DISTILL_RULES_ZH
+_DEFAULT_SNIPPET_RULES_EN = (
+    "- **Read**: when resuming earlier work, call `get_resume_brief`; when past preferences, "
+    "lessons or decisions matter, call `get_user_context` or `search_knowledge`; when the user "
+    "asks about past conversations (\"what did I just ask\", \"where did we leave off\"), call "
+    "`get_recent_context`. New tasks, explicit instructions and plain technical questions need "
+    "none of these.\n"
+    "- **Write**: only when something worth keeping comes up: a reusable lesson goes to "
+    "`add_lesson`, a decision with its reasoning to `add_decision`. Otherwise write nothing.\n"
+    "- **Save progress**: when the user asks, or when work pauses and will be resumed later, "
+    "call `wrap_up_session`; it is not needed at the end of every session.\n"
+) + _DISTILL_RULES_EN
+_DEFAULT_SNIPPET_INTRO_ZH = "本机已安装 Piia Engram（MCP 记忆层）。\n\n"
+_DEFAULT_SNIPPET_INTRO_EN = "Piia Engram (MCP memory layer) is installed on this machine.\n\n"
+_DEFAULT_MARKED_SNIPPET_ZH = (
+    "\n{marker}\n"
+    "## Engram 记忆层\n\n" +
+    _DEFAULT_SNIPPET_INTRO_ZH +
+    _DEFAULT_SNIPPET_RULES_ZH +
+    "{marker_end}\n"
+)
+_DEFAULT_MARKED_SNIPPET_EN = (
+    "\n{marker}\n"
+    "## Engram Memory Layer\n\n" +
+    _DEFAULT_SNIPPET_INTRO_EN +
+    _DEFAULT_SNIPPET_RULES_EN +
+    "{marker_end}\n"
+)
+
 # Map: tool_id → (instruction_file_path_fn, snippet)
 # instruction_file_path_fn takes Path.home() and returns the file path
 
@@ -419,34 +465,8 @@ _INSTRUCTION_SNIPPETS: dict[str, dict] = {
     "claude_code": {
         # In Claude Code's config directory: ~/.claude, or $CLAUDE_CONFIG_DIR.
         "path_fn": lambda home: _claude_code_mcp.instructions_path(home),
-        "snippet_zh": (
-            "\n{marker}\n"
-            "## Engram 记忆层\n\n"
-            "本机已安装 Piia Engram（MCP 记忆层）。\n\n"
-            "- **会话开始**：调用 `get_resume_brief` 接续上一轮工作（跨会话/跨工具连续性）\n"
-            "- **对话开头（首次/新项目）**：调用 `get_user_context` 了解用户身份和偏好\n"
-            "- **学到经验/踩坑**：调用 `add_lesson` 存入\n"
-            "- **做出决策**：调用 `add_decision` 记录选择和理由\n"
-            "- **对话结束**：调用 `wrap_up_session` 保存上下文\n"
-            "- **用户问起历史对话**（“我刚才/之前问过什么”、“上次聊到哪”）：调用 `get_recent_context` 查找\n"
-            "- **搜索历史知识**：调用 `search_knowledge`\n" +
-            _DISTILL_RULES_ZH +
-            "{marker_end}\n"
-        ),
-        "snippet_en": (
-            "\n{marker}\n"
-            "## Engram Memory Layer\n\n"
-            "Piia Engram (MCP memory layer) is installed on this machine.\n\n"
-            "- **Session start**: call `get_resume_brief` to resume from the last session (cross-session / cross-tool continuity)\n"
-            "- **Conversation start (first time / new project)**: call `get_user_context` to learn user identity and preferences\n"
-            "- **Lessons learned**: call `add_lesson` to save\n"
-            "- **Decisions made**: call `add_decision` to record choice and reasoning\n"
-            "- **End of conversation**: call `wrap_up_session` to save context\n"
-            "- **User asks about past conversations** (\"what did I just ask\", \"where did we leave off\"): call `get_recent_context`\n"
-            "- **Search past knowledge**: call `search_knowledge`\n" +
-            _DISTILL_RULES_EN +
-            "{marker_end}\n"
-        ),
+        "snippet_zh": _DEFAULT_MARKED_SNIPPET_ZH,
+        "snippet_en": _DEFAULT_MARKED_SNIPPET_EN,
     },
     "cursor": {
         "path_fn": lambda home: home / ".cursor" / "rules" / "engram.mdc",
@@ -455,62 +475,24 @@ _INSTRUCTION_SNIPPETS: dict[str, dict] = {
             "description: Engram 记忆层 — AI 记住用户身份和经验\n"
             "globs:\n"
             "alwaysApply: true\n"
-            "---\n\n"
-            "本机已安装 Piia Engram（MCP 记忆层）。\n\n"
-            "- 会话开始调用 `get_resume_brief` 接续上一轮工作（跨工具连续性的关键）\n"
-            "- 首次对话或新项目调用 `get_user_context` 了解用户\n"
-            "- 学到经验时调用 `add_lesson`\n"
-            "- 做决策时调用 `add_decision`\n"
-            "- 对话结束调用 `wrap_up_session`\n"
-            "- 用户问起历史对话（“我刚才/之前问过什么”）调用 `get_recent_context`\n"
-            "- 搜索知识用 `search_knowledge`\n" +
-            _DISTILL_RULES_ZH
+            "---\n\n" +
+            _DEFAULT_SNIPPET_INTRO_ZH +
+            _DEFAULT_SNIPPET_RULES_ZH
         ),
         "snippet_en": (
             "---\n"
             "description: Engram memory layer — AI remembers user identity and experience\n"
             "globs:\n"
             "alwaysApply: true\n"
-            "---\n\n"
-            "Piia Engram (MCP memory layer) is installed.\n\n"
-            "- Session start: call `get_resume_brief` to resume the previous session (key to cross-tool continuity)\n"
-            "- First conversation or new project: call `get_user_context` to learn user\n"
-            "- Lessons learned: call `add_lesson`\n"
-            "- Decisions made: call `add_decision`\n"
-            "- End of conversation: call `wrap_up_session`\n"
-            "- User asks about past conversations (\"what did I just ask\"): call `get_recent_context`\n"
-            "- Search knowledge: call `search_knowledge`\n" +
-            _DISTILL_RULES_EN
+            "---\n\n" +
+            _DEFAULT_SNIPPET_INTRO_EN +
+            _DEFAULT_SNIPPET_RULES_EN
         ),
     },
     "codex": {
         "path_fn": lambda home: home / ".codex" / "AGENTS.md",
-        "snippet_zh": (
-            "\n{marker}\n"
-            "## Engram 记忆层\n\n"
-            "本机已安装 Piia Engram（MCP 记忆层）。\n\n"
-            "- 会话开始：调用 `get_resume_brief` 接续上一轮工作（跨工具连续性）\n"
-            "- 首次/新项目：调用 `get_user_context` 了解用户身份和偏好\n"
-            "- 学到经验/踩坑：调用 `add_lesson` 存入\n"
-            "- 做出决策：调用 `add_decision` 记录\n"
-            "- 任务结束：调用 `wrap_up_session` 保存上下文\n"
-            "- 用户问起历史对话（“我刚才/之前问过什么”、“上次聊到哪”）：调用 `get_recent_context` 查找\n" +
-            _DISTILL_RULES_ZH +
-            "{marker_end}\n"
-        ),
-        "snippet_en": (
-            "\n{marker}\n"
-            "## Engram Memory Layer\n\n"
-            "Piia Engram (MCP memory layer) is installed.\n\n"
-            "- Session start: call `get_resume_brief` to resume the previous session (cross-tool continuity)\n"
-            "- First time / new project: call `get_user_context` to learn user identity and preferences\n"
-            "- Lessons learned: call `add_lesson`\n"
-            "- Decisions made: call `add_decision`\n"
-            "- Task end: call `wrap_up_session` to save context\n"
-            "- User asks about past conversations (\"what did I just ask\", \"where did we leave off\"): call `get_recent_context`\n" +
-            _DISTILL_RULES_EN +
-            "{marker_end}\n"
-        ),
+        "snippet_zh": _DEFAULT_MARKED_SNIPPET_ZH,
+        "snippet_en": _DEFAULT_MARKED_SNIPPET_EN,
     },
     "windsurf": {
         # Windsurf reads ~/.codeium/windsurf/memories/global_rules.md as
@@ -518,34 +500,8 @@ _INSTRUCTION_SNIPPETS: dict[str, dict] = {
         # Markdown format with the same marker block we use for CLAUDE.md /
         # AGENTS.md so doctor can detect & replace stale snippets.
         "path_fn": lambda home: home / ".codeium" / "windsurf" / "memories" / "engram.md",
-        "snippet_zh": (
-            "\n{marker}\n"
-            "## Engram 记忆层\n\n"
-            "本机已安装 Piia Engram（MCP 记忆层）。\n\n"
-            "- 会话开始：调用 `get_resume_brief` 接续上一轮工作（跨工具连续性）\n"
-            "- 首次/新项目：调用 `get_user_context` 了解用户身份和偏好\n"
-            "- 学到经验/踩坑：调用 `add_lesson` 存入\n"
-            "- 做出决策：调用 `add_decision` 记录\n"
-            "- 任务结束：调用 `wrap_up_session` 保存上下文\n"
-            "- 用户问起历史对话（“我刚才/之前问过什么”）：调用 `get_recent_context` 查找\n"
-            "- 搜索历史知识：调用 `search_knowledge`\n" +
-            _DISTILL_RULES_ZH +
-            "{marker_end}\n"
-        ),
-        "snippet_en": (
-            "\n{marker}\n"
-            "## Engram Memory Layer\n\n"
-            "Piia Engram (MCP memory layer) is installed on this machine.\n\n"
-            "- Session start: call `get_resume_brief` to resume the previous session (cross-tool continuity)\n"
-            "- First time / new project: call `get_user_context` to learn user identity and preferences\n"
-            "- Lessons learned: call `add_lesson`\n"
-            "- Decisions made: call `add_decision`\n"
-            "- Task end: call `wrap_up_session` to save context\n"
-            "- User asks about past conversations (\"what did I just ask\"): call `get_recent_context`\n"
-            "- Search past knowledge: call `search_knowledge`\n" +
-            _DISTILL_RULES_EN +
-            "{marker_end}\n"
-        ),
+        "snippet_zh": _DEFAULT_MARKED_SNIPPET_ZH,
+        "snippet_en": _DEFAULT_MARKED_SNIPPET_EN,
     },
 }
 
@@ -659,6 +615,15 @@ _KNOWN_DEFAULT_SNIPPET_FINGERPRINTS = frozenset({
     "2fbcf7073e6504731c1b9b507d9e8dcfe6d1e23abf978c31f254c0ac3168052b",  # strict en (marked block)
     "0d2d5bc68d407b10a8037f67bf4bc29e280f9cbfa24c0ca32997d6021e1da4b7",  # cursor strict zh
     "c2e4d289195e4bf32ed1a26ad21922777c408d35b148a7f1d250c4d65a6cac04",  # cursor strict en
+    # Defaults through 4.30.0, before the read / write guidance became conditional.
+    "68a615d7431aa4c6604c7987975b5d0c8b7f540054856e410721d2e19b5782e2",  # claude_code zh
+    "217d34309845b7b0326cf0296c6fba4acaa13c0d0a1add20497ac63df1e8521c",  # claude_code en
+    "7c9e0d18a9f2e63a7e2819d8060a06cf37dd6972b2c639e6988126f34d069d33",  # cursor zh
+    "f6bc4b1c8c6056c7073b9b82fb255f46cf6b067b1f857767c9f95936e54b1b5f",  # cursor en
+    "5c9f6eceb07419c28ae074cba9ec0005a81210fde2263eea4f5774da6d18df1d",  # codex zh
+    "ccb90809d2405f5f38c7dd527a718785757dc922d1546748de6cc6af6936fe70",  # codex en
+    "93a6d6af2aaf8ad7fbb303f156b24583e9a211e8c64fdb133207f77bbbeeeb02",  # windsurf zh
+    "7118814f4c73b2c5bd0cb58fdd55c63b5b9ca49a2ac0fcbcad91341d002b226e",  # windsurf en
 })
 # The strict (read + propose) texts among them: an older one of these is just an
 # older default to doctor, not "text that auto-saves".
