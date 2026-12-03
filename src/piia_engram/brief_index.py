@@ -23,12 +23,16 @@ LABEL_UNREVIEWED = "auto-extracted, unreviewed; a lead to check, not an establis
 
 LESSONS_HEADING = "## Lessons (index)"
 DECISIONS_HEADING = "## Decisions (index)"
-# A statement of where things are, not an order. Names default-surface tools only.
+MAX_APPLIES_WHEN_CHARS = 80
+# Where the full text of a listed entry is. The one wording for every surface
+# that lists titles (the resume brief index, the prompt hook). A statement of
+# where things are, not an order; names default-surface tools only.
 FULL_TEXT_LINE = (
-    "The index lines above are titles. `search_knowledge` returns the full text of an entry "
-    "for a query made of words from its title, and each result carries the id shown "
-    "above; `get_knowledge_history` takes an id and returns that entry's review state "
-    "and earlier versions."
+    "Only titles are listed. `search_knowledge` returns the full text of an entry for a "
+    "query made of words from its title, with project_folder set to the project directory "
+    "for an entry of that project; each result carries the id listed here. "
+    "`get_knowledge_history` takes an id and returns that entry's review state and "
+    "earlier versions."
 )
 
 _ASCII_WORD = re.compile(r"[a-z0-9_]+")
@@ -146,8 +150,14 @@ def one_line(text: Any, limit: int = MAX_TITLE_CHARS) -> str:
     return first
 
 
-def index_line(title: str, item_id: Any, *, reviewed: bool, head: bool = False) -> str:
-    """``- [HEAD] title (id: <id>; <trust label>)``. ``title`` is already escaped."""
+def index_line(title: str, item_id: Any, *, reviewed: bool, head: bool = False,
+               applies_when: str = "") -> str:
+    """``- [HEAD] title [applies when: <condition>] (id: <id>; <trust label>)``.
+
+    ``title`` and ``applies_when`` are already escaped and bounded. The condition
+    part is there only for an entry that has one.
+    """
     label = LABEL_APPROVED if reviewed else LABEL_UNREVIEWED
     prefix = "[HEAD] " if head else ""
-    return f"- {prefix}{title} (id: {item_id}; {label})"
+    condition = f" [applies when: {applies_when}]" if applies_when else ""
+    return f"- {prefix}{title}{condition} (id: {item_id}; {label})"

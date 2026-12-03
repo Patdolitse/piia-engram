@@ -164,9 +164,14 @@ Setup also registers a UserPromptSubmit hook. When you send a prompt, it looks
 at the approved lessons, decisions and playbooks visible for the current project
 and, if some of their titles clearly match the prompt, adds up to three lines of
 `kind id [approved]: title` to the context, followed by one line saying which
-Engram tool returns the full text. It never adds the body of an entry, never
-lists an entry that is waiting for review, and names an entry at most once per
-session. When nothing matches clearly it adds nothing.
+Engram tools return the full text and the review history. It never adds the
+body of an entry, never lists an entry that is waiting for review, and names an
+entry at most once per session. When nothing matches clearly it adds nothing.
+
+"Approved" here means the same as in the resume brief: an entry you approved in
+`engram review`, confirmed, or pinned. An entry an agent saved directly in the
+default approval mode is usable but not approved, so the hook does not list it;
+a store in which you have reviewed nothing yet gets no lines from this hook.
 
 The hook reads the store read-only, makes no network request and no MCP call,
 and always lets the prompt through: it is registered with a 5-second timeout and

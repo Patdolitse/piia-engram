@@ -43,19 +43,28 @@ def _write_json(path: Path, data) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _drop_unset(row: dict) -> dict:
+    return {key: value for key, value in row.items() if value is not None}
+
+
+# The helpers below write rows the Owner reviewed (the trace an approval
+# leaves). ``provenance=None`` / ``promotion_reason=None`` writes a row saved
+# the default way: usable, reviewed by nobody.
 def _lesson(rid: str, summary: str, **extra) -> dict:
     row = {"id": rid, "summary": summary, "detail": f"{BODY}-detail of {rid}", "domain": "testing",
-           "status": "active", "tier": "verified", "timestamp": "2026-10-01T00:00:00"}
+           "status": "active", "tier": "verified", "timestamp": "2026-10-01T00:00:00",
+           "provenance": {"confirmation_source": "human"}}
     row.update(extra)
-    return row
+    return _drop_unset(row)
 
 
 def _decision(rid: str, title: str, **extra) -> dict:
     row = {"id": rid, "title": title, "question": f"{title}?", "choice": f"{BODY}-choice of {rid}",
            "reasoning": f"{BODY}-reasoning of {rid}", "domain": "testing", "status": "active",
-           "tier": "verified", "timestamp": "2026-10-01T00:00:00"}
+           "tier": "verified", "timestamp": "2026-10-01T00:00:00",
+           "provenance": {"confirmation_source": "human"}}
     row.update(extra)
-    return row
+    return _drop_unset(row)
 
 
 def _playbook(pid: str, title: str, **extra) -> dict:
@@ -63,9 +72,10 @@ def _playbook(pid: str, title: str, **extra) -> dict:
            "description": f"{BODY}-description of {pid}", "steps": ["first step", "second step"],
            "status": "active", "tier": "verified", "version": 1,
            "created_at": "2026-10-01T00:00:00", "last_updated": "2026-10-01T00:00:00",
-           "last_reviewed": "2026-10-01T00:00:00"}
+           "last_reviewed": "2026-10-01T00:00:00",
+           "promoted_at": "2026-10-01T00:00:00", "promotion_reason": "owner_review"}
     row.update(extra)
-    return row
+    return _drop_unset(row)
 
 
 def _write_playbooks(root: Path, playbooks: list[dict]) -> None:
@@ -239,6 +249,105 @@ def test_playbook_pending_in_its_file_is_not_named_even_if_the_index_says_verifi
     assert run(CERT_PROMPT) == ""
 
 
+# "approved" is the resume brief's test: trusted, with a trace of the Owner's review
+
+
+def _unreviewed_store(tmp_path, monkeypatch, **marks) -> Path:
+    """The fixture's three matching entries, saved the default way (nobody reviewed them)."""
+    root = tmp_path / "unreviewed-store"
+    _write_json(root / "knowledge" / "lessons.json", [
+        _lesson("l-port", PORT_TITLE, **{"approval_status": "approved", "provenance": None,
+                                         **marks.get("lesson", {})})])
+    _write_json(root / "knowledge" / "decisions.json", [
+        _decision("d-bus", BUS_TITLE, **{"approval_status": "approved", "provenance": None,
+                                         **marks.get("decision", {})})])
+    _write_playbooks(root, [
+        _playbook("pb-cert", CERT_TITLE, **{"approval_status": "approved", "promotion_reason": None,
+                                            "promoted_at": None, **marks.get("playbook", {})})])
+    monkeypatch.setenv("ENGRAM_DIR", str(root))
+    return root
+
+
+@pytest.mark.parametrize("prompt", [PORT_PROMPT, BUS_PROMPT, CERT_PROMPT])
+def test_entry_saved_the_default_way_and_reviewed_by_nobody_is_not_named(
+        tmp_path, run, monkeypatch, prompt):
+    root = _unreviewed_store(tmp_path, monkeypatch)
+
+    assert run(prompt) == ""
+    assert not (root / "logs" / prompt_recall.STATE_DIR_NAME).exists()
+
+
+@pytest.mark.parametrize("prompt", [PORT_PROMPT, BUS_PROMPT, CERT_PROMPT])
+def test_fields_a_writer_can_fill_in_do_not_make_an_entry_approved(
+        tmp_path, run, monkeypatch, prompt):
+    claimed = {"source_tool": "owner", "user_confirmed": True, "approval_reason": "owner_review",
+               "promoted_at": "2026-10-01T00:00:00"}
+    _unreviewed_store(
+        tmp_path, monkeypatch,
+        lesson={**claimed, "promotion_reason": "user_confirmed"},
+        decision={**claimed, "promotion_reason": "owner_review"},
+        playbook={**claimed, "promotion_reason": "user_confirmed"})
+
+    assert run(prompt) == ""
+
+
+@pytest.mark.parametrize("prompt,line", [
+    (PORT_PROMPT, f"- lesson l-port [approved]: {PORT_TITLE}"),
+    (BUS_PROMPT, f"- decision d-bus [approved]: {BUS_TITLE}"),
+    (CERT_PROMPT, f"- playbook pb-cert [approved]: {CERT_TITLE}"),
+])
+def test_entry_the_owner_pinned_is_named(tmp_path, run, monkeypatch, prompt, line):
+    pin = {"pinned": True}
+    _unreviewed_store(tmp_path, monkeypatch, lesson=pin, decision=pin, playbook=pin)
+
+    assert _entry_lines(_context(run(prompt))) == [line]
+
+
+def test_hook_and_resume_brief_agree_on_which_entries_are_approved(tmp_path, project, run, monkeypatch):
+    """One store through the real write paths: the brief's label and the hook's list match."""
+    root = tmp_path / "live-store"
+    monkeypatch.setenv("ENGRAM_DIR", str(root))
+    eng = Engram(root=root)
+    here = str(project)
+    harness_title = "Quokka census harness runs nightly at two"
+    auto = eng.add_lesson({"summary": PORT_TITLE}, project_folder=here)
+    proposed = eng.add_lesson({"summary": harness_title, "tier": "staging"}, project_folder=here)
+    assert auto["tier"] == "verified" and proposed["tier"] == "staging"
+    assert eng.promote_knowledge(proposed["id"])["status"] == "promoted"
+
+    brief = eng.get_resume_brief(here)["markdown"]
+    assert f"(id: {proposed['id']}; approved)" in brief
+    assert f"(id: {auto['id']}; auto-extracted, unreviewed" in brief
+
+    assert run(PORT_PROMPT) == ""
+    lines = _entry_lines(_context(run("When does the quokka census harness run nightly?")))
+    assert lines == [f"- lesson {proposed['id']} [approved]: {harness_title}"]
+
+
+def test_playbook_is_named_once_the_owner_approved_it(tmp_path, run, monkeypatch):
+    from piia_engram import write_provenance
+
+    root = tmp_path / "live-store"
+    monkeypatch.setenv("ENGRAM_DIR", str(root))
+    eng = Engram(root=root)
+    local = eng.add_playbook({"title": "Restore the ledger snapshot archive", "steps": ["first step"]})
+    with write_provenance.origin_scope(write_provenance.ORIGIN_MCP, client_name="sample-client"):
+        proposal = eng.add_playbook({"title": CERT_TITLE, "steps": ["first step"],
+                                     "promotion_reason": "owner_review",
+                                     "promoted_at": "2026-10-01T00:00:00"})
+    stored = eng._read_playbook_by_id(proposal["id"])
+    assert stored["tier"] == "staging" and "promotion_reason" not in stored
+
+    # written locally without a review, and a proposal: neither is named
+    assert local["id"] != proposal["id"]
+    assert run("Restore the archive of the ledger snapshot.") == ""
+    assert run(CERT_PROMPT) == ""
+
+    assert eng.approve_playbook(proposal["id"])["status"] == "promoted"
+    assert _entry_lines(_context(run(CERT_PROMPT, session="session-b"))) == [
+        f"- playbook {proposal['id']} [approved]: {CERT_TITLE}"]
+
+
 def test_entry_of_this_project_is_not_named_from_another_folder(store, run, tmp_path):
     other = tmp_path / "unrelated-folder"
     other.mkdir()
@@ -294,10 +403,19 @@ def test_closing_line_names_only_a_default_tool_and_its_parameter():
 
     names = set(re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", prompt_recall.FOOTER + prompt_recall.HEADER))
     tools = names & TIER1_TOOLS
-    assert tools == {"search_knowledge"}
+    assert tools == {"search_knowledge", "get_knowledge_history"}
     listed = {tool.name: tool for tool in asyncio.run(mcp_server.mcp.list_tools())}
     parameters = set(listed["search_knowledge"].inputSchema["properties"])
     assert names - tools <= parameters
+
+
+def test_closing_line_is_the_one_the_resume_brief_index_ends_with(store, project):
+    from piia_engram import brief_index
+
+    assert prompt_recall.FOOTER is brief_index.FULL_TEXT_LINE
+    brief = Engram(root=store).get_resume_brief(str(project))
+    assert "knowledge_lookup" in brief["sections_included"]
+    assert prompt_recall.FOOTER in brief["markdown"].splitlines()
 
 
 def test_closing_line_and_header_are_statements():

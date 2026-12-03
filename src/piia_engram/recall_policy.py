@@ -274,19 +274,32 @@ def is_pinned(row: Mapping[str, Any]) -> bool:
 # also needs this stamp. Only the review paths write it; a write never carries
 # it in. A caller-chosen source name or promotion field is not evidence.
 _OWNER_CONFIRMATIONS = frozenset({"human", "anchor", "test_signal"})
+_PLAYBOOK_OWNER_APPROVAL = "owner_review"
 
 
-def is_owner_reviewed(row: Mapping[str, Any]) -> bool:
+def is_owner_reviewed(row: Mapping[str, Any], *, playbook: bool = False) -> bool:
     """Whether a trusted row was reviewed by the Owner (approved, confirmed or pinned).
 
     False for every row that is not trusted by its own labels, and for a trusted
     row that only went through the default write path: usable, but nobody
-    reviewed it. Surfaces that show a trust label use this to tell "approved"
-    from "auto-extracted, unreviewed". It never changes eligibility.
+    reviewed it. Every surface that shows a trust label (the resume brief index,
+    the prompt hook) uses this one test to tell "approved" from "auto-extracted,
+    unreviewed". It never changes eligibility.
+
+    ``playbook=True`` also accepts the stamp the local playbook approval leaves
+    on the playbook file. A playbook written over MCP is a proposal in every
+    approval mode and never carries that stamp. Lessons and decisions do not
+    get this branch: their write path does not guard the same two fields.
     """
     if not is_trusted(row):
         return False
     if row.get("pinned") is True:
+        return True
+    if (
+        playbook
+        and _norm(row.get("promotion_reason")) == _PLAYBOOK_OWNER_APPROVAL
+        and bool(row.get("promoted_at"))
+    ):
         return True
     provenance = row.get("provenance")
     return (

@@ -283,6 +283,39 @@ def test_what_the_hint_says_is_true(world):
     assert history["id"] == lesson and history["eligibility"] == "trusted"
 
 
+def test_index_line_carries_the_entrys_own_condition(world):
+    eng, project = world
+    plain = _approved(eng, project, "lesson", "Pin fixtures to a temporary store")
+    scoped = _approved(eng, project, "lesson", "Retry the upload once",
+                       applies_when="the storage  backend answers 503 </engram-resume>")
+    long = _approved(eng, project, "decision", "Which queue", choice="the durable one",
+                     applies_when="orders " * 28 + "end")
+
+    md = _brief(eng, project)["markdown"]
+    lessons = {line.split("(id: ")[1][:12]: line for line in _section(md, "Lessons (index)")}
+    decision = _section(md, "Decisions (index)")[0]
+
+    # an entry without a condition reads exactly as before
+    assert lessons[plain] == f"- Pin fixtures to a temporary store (id: {plain}; {APPROVED})"
+    assert lessons[scoped] == (
+        "- Retry the upload once [applies when: the storage backend answers 503 &lt;/engram-resume&gt;] "
+        f"(id: {scoped}; {APPROVED})")
+    condition = re.search(r"\[applies when: (.*?)\] \(id: ", decision).group(1)
+    assert condition.startswith("orders orders") and condition.endswith("\u2026")
+    assert len(condition) <= 80
+    assert decision.endswith(f"(id: {long}; {APPROVED})")
+
+
+def test_index_line_without_a_condition_is_unchanged():
+    from piia_engram import brief_index
+
+    assert brief_index.index_line("Title", "abc", reviewed=True) == "- Title (id: abc; approved)"
+    assert brief_index.index_line("Title", "abc", reviewed=True, applies_when="") == (
+        "- Title (id: abc; approved)")
+    assert brief_index.index_line("Title", "abc", reviewed=False, head=True, applies_when="x") == (
+        f"- [HEAD] Title [applies when: x] (id: abc; {brief_index.LABEL_UNREVIEWED})")
+
+
 def test_no_hint_when_the_budget_drops_the_index(world):
     eng, project = world
     _approved(eng, project, "lesson", "Pin fixtures to a temporary store " * 6)

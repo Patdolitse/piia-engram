@@ -187,10 +187,20 @@ def _resume_index_title(kind: str, row: dict[str, Any]) -> str:
     return question
 
 
+def _resume_index_condition(row: dict[str, Any]) -> str:
+    """The entry's own ``applies_when`` as one escaped, bounded line; empty without one."""
+    value = row.get("applies_when")
+    if not isinstance(value, str) or value.startswith("enc:"):
+        return ""
+    return _escape_resume_brief_text(
+        _brief_index.one_line(value, _brief_index.MAX_APPLIES_WHEN_CHARS))
+
+
 def _resume_index_text(row: dict[str, Any]) -> str:
     """The text a row is ranked by against the task cue."""
     parts = []
-    for key in ("summary", "question", "title", "choice", "domain", "detail", "reasoning", "tags"):
+    for key in ("summary", "question", "title", "choice", "applies_when", "domain", "detail",
+                "reasoning", "tags"):
         value = row.get(key)
         if isinstance(value, (list, tuple)):
             value = " ".join(str(v) for v in value)
@@ -2504,6 +2514,7 @@ class ContextStoreMixin:
                         _escape_resume_brief_text(_row_id or ""),
                         reviewed=_recall_policy.is_owner_reviewed(_row),
                         head=isinstance(_row_id, str) and _row_id in version_heads,
+                        applies_when=_resume_index_condition(_row),
                     )
                     _lines.append(_line)
                     section_items.setdefault(_kind, []).append((str(_row_id or ""), _line))
