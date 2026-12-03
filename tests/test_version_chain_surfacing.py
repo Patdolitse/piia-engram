@@ -139,7 +139,8 @@ def test_resume_brief_annotates_version_chains(tmp_path):
     assert "version" in md.lower()
     assert "superseded" in md.lower() or "HEAD" in md
     assert "initial approach to recall collapse" not in md
-    assert "[HEAD] revised approach to recall head selection logic" in md
+    # Index line: "- [<label>] [HEAD] <id>: <title>" (label and id before the title).
+    assert f"[HEAD] {b['id']}: revised approach to recall head selection logic" in md
 
 
 def test_resume_brief_no_chains_omits_annotation(tmp_path):
