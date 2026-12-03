@@ -361,9 +361,9 @@ def offer_during_setup(python_path: str, data_dir: str | Path | None, *, interac
                 f"  ℹ️  Optional: run {INSTALL_COMMAND} to show Engram in the Claude Code status line."))
             return
         answer = W._prompt(W._t(
-            "  在 Claude Code 状态栏显示 Engram（本会话提示次数、待审数）？ 1=安装（推荐）  2=不装",
-            "  Show Engram in the Claude Code status line (hints this session, proposals to "
-            "review)? 1=Install (recommended)  2=No",
+            "  在 Claude Code 状态栏显示 Engram（本会话的简报与提示次数、待审数）？ 1=安装（推荐）  2=不装",
+            "  Show Engram in the Claude Code status line (this session's brief and hints, "
+            "proposals to review)? 1=Install (recommended)  2=No",
         ), "1")
         if answer.strip() == "2":
             W._safe_print(W._t(f"  ℹ️  未安装状态栏。以后可运行 {INSTALL_COMMAND}。",

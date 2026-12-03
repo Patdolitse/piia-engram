@@ -60,8 +60,8 @@ a hook message; older Codex versions put `warning:` in front of every hook
 message, this one included. The line is for you only: it is not part of the
 context the model receives, and it appears only when something was actually
 added. The per-prompt line shows the titles of the first two entries, cut
-short. It is in Chinese when Engram's language is set to Chinese (`engram
-dock-set-lang --lang zh`), otherwise in English. To turn the line off, set
+short. It is in English when Engram's language is set to English (`engram
+dock-set-lang --lang en`), otherwise in Chinese. To turn the line off, set
 `ENGRAM_PRESENCE=off` in the environment Codex starts from; the hooks keep
 working and add the same context. Each delivery is also noted in the local
 activity record described in the [user guide](../user-guide.md)

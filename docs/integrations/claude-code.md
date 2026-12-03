@@ -215,8 +215,9 @@ how it looks depends on the Claude Code version. The line is for you only: it
 is not part of the context the model receives, and it appears only when
 something was actually added. The session-start line gives counts; the
 per-prompt line also shows the titles of the first two entries, cut short, so
-those titles are visible on your screen. With Engram's language set to Chinese
-(`engram dock-set-lang --lang zh`) the line is in Chinese, otherwise in English.
+those titles are visible on your screen. The line is in English when Engram's
+language is set to English (`engram dock-set-lang --lang en`), otherwise in
+Chinese: the same language the `engram` command and the status line use.
 
 To turn the line off, set `ENGRAM_PRESENCE=off` in the environment Claude Code
 passes to its hooks. The hooks keep working and add the same context.
@@ -232,21 +233,26 @@ Engram can show itself in Claude Code's status line, the row at the bottom of
 the window:
 
 ```text
-◆ Engram · 3 hints this session · 5 to review
+◆ Engram · brief loaded · 2 hints · 5 to review
 ```
 
 - `◆ Engram` is always there while the status line is installed.
-- `hints this session` counts how often Engram delivered memory to the current
-  session: the resume brief at session start and each prompt that got related
-  memory titles. It appears once there is at least one.
+- `brief loaded` appears when the current session got the resume brief at
+  session start.
+- `hints` counts the prompts of the current session that got related memory
+  titles. It appears once there is at least one, and is counted the same way
+  as the prompt hints in `engram activity`.
 - `to review` is the number of proposals waiting for your decision in
   `engram review`. It appears when there is at least one, in a second colour.
 
-The text follows your Engram language (`engram dock-set-lang`). The line is
-shown to you only; it is not added to the model's context. The command reads
-the local activity record and the local store, writes nothing and makes no
-network request. If the activity record is switched off
-(`ENGRAM_ACTIVITY_LOG=off`), the hint count stays empty.
+A part with nothing to say is left out, so a session Engram has not added
+anything to shows `◆ Engram` alone.
+
+The text follows your Engram language (`engram dock-set-lang`), like the line
+described above. The line is shown to you only; it is not added to the model's
+context. The command reads the local activity record and the local store,
+writes nothing and makes no network request. If the activity record is
+switched off (`ENGRAM_ACTIVITY_LOG=off`), the brief and hint parts stay empty.
 
 **Install.** When `engram setup` configures Claude Code and no status line is
 set yet, it asks whether to add Engram's (the default answer is yes). A setup
@@ -279,7 +285,7 @@ echo "$(basename "$PWD") | $engram_part"
 and `engram statusline --install` print a longer form of the same command that
 starts faster on your machine; prefer that one in a script, because Claude Code
 cancels a status line command that is still running when the next update
-arrives. Without the session JSON the hint count is left out.
+arrives. Without the session JSON the brief and hint parts are left out.
 
 **Turn it off or remove it.**
 

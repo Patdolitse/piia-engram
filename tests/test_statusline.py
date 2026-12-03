@@ -55,7 +55,7 @@ def _hints(store: Path, *, briefs: int = 0, prompts: int = 0, session: str = SES
                                session_id=session, counts={"lessons": 2}, data_dir=store)
     for _ in range(prompts):
         assert activity.record(activity.EVENT_PROMPT_HINT, client=activity.CLIENT_CLAUDE_CODE,
-                               session_id=session, counts={"items": 1}, items=["l-1"],
+                               session_id=session, counts={"entries": 1}, items=["l-1"],
                                data_dir=store)
 
 
@@ -94,7 +94,7 @@ def test_hints_and_pending_in_chinese(store):
     _pending_lessons(store, 5)
     code, text = _run()
     assert code == 0
-    assert _plain(text) == "◆ Engram · 本会话提示 3 次 · 待审 5\n"
+    assert _plain(text) == "◆ Engram · 提示 3 次 · 待审 5\n"
 
 
 def test_hints_and_pending_in_english(store):
@@ -103,24 +103,52 @@ def test_hints_and_pending_in_english(store):
     _pending_lessons(store, 5)
     code, text = _run()
     assert code == 0
-    assert _plain(text) == "◆ Engram · 3 hints this session · 5 to review\n"
+    assert _plain(text) == "◆ Engram · 3 hints · 5 to review\n"
 
 
 def test_one_hint_is_singular_in_english(store):
     _english(store)
     _hints(store, prompts=1)
-    assert _plain(_run()[1]) == "◆ Engram · 1 hint this session\n"
+    assert _plain(_run()[1]) == "◆ Engram · 1 hint\n"
 
 
-def test_a_session_start_brief_counts_as_a_hint(store):
+def test_the_brief_is_shown_apart_from_the_hints(store):
     _hints(store, briefs=1, prompts=2)
-    assert _plain(_run()[1]) == "◆ Engram · 本会话提示 3 次\n"
+    assert _plain(_run()[1]) == "◆ Engram · 简报已载入 · 提示 2 次\n"
+    _english(store)
+    _pending_lessons(store, 5)
+    assert _plain(_run()[1]) == "◆ Engram · brief loaded · 2 hints · 5 to review\n"
+
+
+def test_a_brief_alone(store):
+    _hints(store, briefs=1)
+    assert _plain(_run()[1]) == "◆ Engram · 简报已载入\n"
+    _english(store)
+    assert _plain(_run()[1]) == "◆ Engram · brief loaded\n"
+
+
+def test_a_second_brief_in_the_session_changes_nothing(store):
+    _hints(store, briefs=2, prompts=1)
+    assert _plain(_run()[1]) == "◆ Engram · 简报已载入 · 提示 1 次\n"
+
+
+def test_reads_made_by_the_ai_are_not_hints(store):
+    assert activity.record(activity.EVENT_TOOL_READ, client=activity.CLIENT_CLAUDE_CODE,
+                           session_id=SESSION, counts={"search_knowledge": 1}, data_dir=store)
+    assert _plain(_run()[1]) == "◆ Engram\n"
+
+
+def test_a_hint_naming_several_entries_is_one_hint(store):
+    assert activity.record(activity.EVENT_PROMPT_HINT, client=activity.CLIENT_CLAUDE_CODE,
+                           session_id=SESSION, counts={"entries": 3}, items=["a", "b", "c"],
+                           data_dir=store)
+    assert _plain(_run()[1]) == "◆ Engram · 提示 1 次\n"
 
 
 def test_other_sessions_are_not_counted(store):
     _hints(store, prompts=4, session="another-session")
     _hints(store, prompts=1)
-    assert _plain(_run()[1]) == "◆ Engram · 本会话提示 1 次\n"
+    assert _plain(_run()[1]) == "◆ Engram · 提示 1 次\n"
 
 
 def test_nothing_to_report_shows_the_name_only(store):
@@ -135,7 +163,7 @@ def test_pending_only(store):
 def test_hints_only_leaves_the_pending_part_out(store):
     _hints(store, prompts=2)
     _pending_lessons(store, 0)
-    assert _plain(_run()[1]) == "◆ Engram · 本会话提示 2 次\n"
+    assert _plain(_run()[1]) == "◆ Engram · 提示 2 次\n"
 
 
 def test_missing_store_shows_the_name_only():
@@ -197,7 +225,7 @@ def test_colours(store):
     _hints(store, prompts=3)
     _pending_lessons(store, 5)
     assert _run()[1] == (
-        f"{CYAN}◆ Engram{RESET} · 本会话提示 3 次 · {YELLOW}待审 5{RESET}\n")
+        f"{CYAN}◆ Engram{RESET} · 提示 3 次 · {YELLOW}待审 5{RESET}\n")
 
 
 def test_name_only_is_coloured_too(store):
@@ -208,7 +236,7 @@ def test_no_color_is_honoured(store, monkeypatch):
     monkeypatch.setenv("NO_COLOR", "1")
     _hints(store, prompts=3)
     _pending_lessons(store, 5)
-    assert _run()[1] == "◆ Engram · 本会话提示 3 次 · 待审 5\n"
+    assert _run()[1] == "◆ Engram · 提示 3 次 · 待审 5\n"
 
 
 def test_an_empty_no_color_changes_nothing(store, monkeypatch):
@@ -251,7 +279,7 @@ def test_segment_is_one_line_with_the_same_content(store):
     code, text = _run(["--segment"])
     assert code == 0
     assert text.count("\n") == 1 and text.endswith("\n")
-    assert _plain(text) == "◆ Engram · 本会话提示 3 次 · 待审 5\n"
+    assert _plain(text) == "◆ Engram · 提示 3 次 · 待审 5\n"
     assert "\x1b]8;" not in text  # never a link inside someone else's line
 
 
@@ -287,7 +315,7 @@ def test_a_failing_pending_read_keeps_the_hints(store, monkeypatch):
 
     _hints(store, prompts=2)
     monkeypatch.setattr(statusline, "pending_count", boom)
-    assert _plain(_run()[1]) == "◆ Engram · 本会话提示 2 次\n"
+    assert _plain(_run()[1]) == "◆ Engram · 提示 2 次\n"
 
 
 def test_a_failing_render_still_exits_zero_with_the_name(store, monkeypatch):
@@ -424,7 +452,7 @@ def test_runs_as_a_file_without_loading_the_package(store):
         input=_payload(), capture_output=True, env=_child_env(store), timeout=60,
     )
     assert done.returncode == 0
-    assert _plain(done.stdout.decode("utf-8")) == "◆ Engram · 本会话提示 2 次 · 待审 3\n"
+    assert _plain(done.stdout.decode("utf-8")) == "◆ Engram · 提示 2 次 · 待审 3\n"
     assert done.stderr.decode("utf-8") == "heavy=[] code=0"
 
 
@@ -473,3 +501,12 @@ def test_language_is_the_one_the_rest_of_engram_uses(store, profile):
         text = profile if isinstance(profile, str) else json.dumps(profile, ensure_ascii=False)
         (store / "identity" / "profile.json").write_text(text, encoding="utf-8")
     assert statusline._lang(store) == i18n.get_lang()
+
+
+def test_name_and_switch_are_the_shared_ones(monkeypatch):
+    from piia_engram import presence
+
+    assert (statusline.BRAND, statusline.SEPARATOR) == (presence.BRAND, presence.SEPARATOR)
+    monkeypatch.setenv(presence.ENV_SWITCH, " OFF ")
+    assert statusline.presence_enabled() is False
+    assert statusline.presence_enabled({}) is True

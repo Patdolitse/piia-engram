@@ -26,12 +26,12 @@ import unicodedata
 from pathlib import Path, PureWindowsPath
 from typing import Any, Iterable
 
+from piia_engram import presence
 from piia_engram.brief_index import DECISIONS_HEADING, LESSONS_HEADING
 
-PREFIX = "◆ Engram · "
-#: Switch: any of ``_OFF_VALUES`` (case-insensitive) removes the line.
-SWITCH_ENV = "ENGRAM_PRESENCE"
-_OFF_VALUES = frozenset({"off", "0", "false", "no"})
+PREFIX = presence.BRAND + presence.SEPARATOR
+#: Switch: see :func:`piia_engram.presence.enabled`.
+SWITCH_ENV = presence.ENV_SWITCH
 MAX_LINE_CHARS = 120
 #: Titles named on the per-prompt line.
 MAX_TITLES = 2
@@ -48,30 +48,21 @@ EVENT_PROMPT_HINT = "prompt_hint"
 _HANDOFF_HEADING = "## 30-second handoff"
 _OPEN_ITEM_FIELDS = ("- **next_action**: ", "- **blocked_on**: ")
 _INDEX_LINE = re.compile(r"- \[[^\]]+\](?: \[HEAD\])? ([^\s:]+): ")
-_CHINESE_MARKS = ("中文", "zh", "chinese", "汉语", "漢語", "简体", "繁體", "繁体")
 _ELLIPSIS = "…"
 _DOT = " · "
 
 
 def enabled() -> bool:
     """Whether the line is shown (``ENGRAM_PRESENCE`` is not one of the off values)."""
-    return os.environ.get(SWITCH_ENV, "").strip().lower() not in _OFF_VALUES
+    return presence.enabled()
 
 
 def language() -> str:
-    """``"zh"`` when the stored language preference says Chinese, else ``"en"``.
+    """``"en"`` or ``"zh"``: the language every Engram line and view uses.
 
-    The preference is the ``language`` of ``identity/profile.json`` (what
-    ``engram dock-set-lang`` and setup write). Not set or not readable: ``"en"``.
+    See :func:`piia_engram.presence.language`.
     """
-    try:
-        base = os.environ.get("ENGRAM_DIR", "").strip() or "~/.engram"
-        path = Path(base).expanduser() / "identity" / "profile.json"
-        data = json.loads(path.read_text(encoding="utf-8"))
-        value = str(data.get("language") or "").strip().lower() if isinstance(data, dict) else ""
-    except Exception:
-        return "en"
-    return "zh" if any(mark in value for mark in _CHINESE_MARKS) else "en"
+    return presence.language()
 
 
 def project_name(folder: Any) -> str:
@@ -141,7 +132,7 @@ def _count(counts: Any, name: str) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
 
 
-def brief_line(counts: Any, lang: str = "en") -> str:
+def brief_line(counts: Any, lang: str = "zh") -> str:
     """Session start: the brief was loaded, and how many of each kind it lists."""
     lessons, decisions, open_items = (_count(counts, name) for name in ("lessons", "decisions", "open_items"))
     if lang == "zh":
@@ -175,7 +166,7 @@ def _fit(titles: list[str], room: int) -> list[str]:
     return [_cut(title, limit) if len(title) > each else title for title in titles]
 
 
-def hint_line(titles: Iterable[Any], total: int, lang: str = "en") -> str:
+def hint_line(titles: Iterable[Any], total: int, lang: str = "zh") -> str:
     """Per prompt: how many approved entries were named, and the first titles, cut short."""
     shown = [title for title in (_plain(title) for title in titles) if title][:MAX_TITLES]
     total = max(int(total), len(shown))

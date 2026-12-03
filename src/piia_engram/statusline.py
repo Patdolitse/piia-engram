@@ -3,13 +3,14 @@
 Claude Code runs the configured ``statusLine`` command after each update,
 hands it the session as JSON on stdin and shows the line the command prints::
 
-    ◆ Engram · 3 hints this session · 5 to review
+    ◆ Engram · brief loaded · 2 hints · 5 to review
 
-The parts after the name appear only when there is something to say: how many
-times Engram delivered memory to this session (the session-start brief and
-the per-prompt hints, read through :mod:`piia_engram.activity`), and how many
-proposals wait for the Owner's review. Nothing is written, nothing is sent
-anywhere, and the line never reaches the model.
+The parts after the name appear only when there is something to say: that
+this session got the session-start brief, how many of its prompts got a hint
+(both read through :mod:`piia_engram.activity`, counted the way the activity
+views count them), and how many proposals wait for the Owner's review.
+Nothing is written, nothing is sent anywhere, and the line never reaches the
+model.
 
 Three ways to start it, same output:
 
@@ -31,6 +32,12 @@ from __future__ import annotations
 import os
 import sys
 
+# The same text as ``piia_engram.presence.BRAND`` / ``SEPARATOR`` (a test holds
+# them together): written out here because the fallback line must not depend
+# on an import.
+BRAND = "◆ Engram"
+SEPARATOR = " · "
+
 #: Started as a file (not ``-m``, not imported): the package was not loaded.
 _FILE_MODE = __name__ == "__main__" and not __package__
 _PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -43,11 +50,6 @@ if _FILE_MODE and sys.path and sys.path[0]:
             del sys.path[0]
     except Exception:
         pass
-
-BRAND = "◆ Engram"
-SEPARATOR = " · "
-ENV_SWITCH = "ENGRAM_PRESENCE"
-_OFF_VALUES = frozenset({"off", "0", "false", "no"})
 
 _BRAND_COLOUR = "\x1b[36m"    # cyan
 _REVIEW_COLOUR = "\x1b[33m"   # yellow
@@ -83,8 +85,7 @@ def _submodule(name: str):
 
 def presence_enabled(environ=None) -> bool:
     """False when ``ENGRAM_PRESENCE`` is ``off`` / ``0`` / ``false`` / ``no``."""
-    env = os.environ if environ is None else environ
-    return str(env.get(ENV_SWITCH, "")).strip().lower() not in _OFF_VALUES
+    return _submodule("presence").enabled(environ)
 
 
 def _data_dir():
@@ -164,16 +165,18 @@ def pending_count(data_dir) -> int | None:
         return None
 
 
-def render(*, hints: int = 0, pending: int | None = None, lang: str = "zh",
-           colour: bool = True) -> str:
-    """The line, without a newline."""
+def render(*, brief: bool = False, hints: int = 0, pending: int | None = None,
+           lang: str = "zh", colour: bool = True) -> str:
+    """The line, without a newline. A part with nothing to say is left out."""
     english = lang == "en"
     parts = [f"{_BRAND_COLOUR}{BRAND}{_RESET}" if colour else BRAND]
+    if brief:
+        parts.append("brief loaded" if english else "简报已载入")
     if hints > 0:
         if english:
-            parts.append(f"{hints} hint{'' if hints == 1 else 's'} this session")
+            parts.append(f"{hints} hint{'' if hints == 1 else 's'}")
         else:
-            parts.append(f"本会话提示 {hints} 次")
+            parts.append(f"提示 {hints} 次")
     if pending is not None and pending > 0:
         text = f"{pending} to review" if english else f"待审 {pending}"
         parts.append(f"{_REVIEW_COLOUR}{text}{_RESET}" if colour else text)
@@ -222,35 +225,28 @@ def _session_id(raw: bytes) -> str:
         return ""
 
 
-def _hints(session_id: str, data_dir) -> int:
-    """Deliveries to this session: the session-start brief and per-prompt hints."""
+def _deliveries(session_id: str, data_dir) -> tuple[bool, int]:
+    """This session: whether it got the session-start brief, and its prompt hints.
+
+    The hints are the session's ``prompt_hint`` events, one per prompt that got
+    one, as in the activity views and the review window; the brief is not one
+    of them.
+    """
     if not session_id:
-        return 0
+        return False, 0
     try:
         summary = _submodule("activity").session_summary(session_id, data_dir=data_dir)
-        return int(summary.get("briefs", 0)) + int(summary.get("prompt_hints", 0))
+        return int(summary.get("briefs", 0)) > 0, int(summary.get("prompt_hints", 0))
     except Exception:
-        return 0
+        return False, 0
 
 
 def _lang(data_dir) -> str:
-    """The Owner's interface language: ``zh`` unless the profile says English.
-
-    The preference ``engram dock-set-lang`` stores and ``i18n.get_lang`` reads
-    (``language`` in ``identity/profile.json``), read here directly: that
-    module needs imports this command has no time for.
-    """
+    """The Owner's language, the one every Engram line and view uses."""
     try:
-        import json
-
-        path = data_dir / "identity" / "profile.json"
-        if path.is_file():
-            data = json.loads(path.read_bytes().decode("utf-8"))
-            if "en" in str(data.get("language") or "").lower():
-                return "en"
+        return _submodule("presence").language(data_dir)
     except Exception:
-        pass
-    return "zh"
+        return "zh"
 
 
 def _line(args: list, stdin) -> str:
@@ -259,12 +255,12 @@ def _line(args: list, stdin) -> str:
         return ""
     session_id = _session_id(_read_stdin(stdin))
     data_dir = _data_dir()
-    hints = _hints(session_id, data_dir)
+    brief, hints = _deliveries(session_id, data_dir)
     try:
         pending = pending_count(data_dir)
     except Exception:
         pending = None
-    return render(hints=hints, pending=pending, lang=_lang(data_dir),
+    return render(brief=brief, hints=hints, pending=pending, lang=_lang(data_dir),
                   colour=not os.environ.get("NO_COLOR"))
 
 

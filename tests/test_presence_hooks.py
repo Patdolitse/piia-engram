@@ -65,6 +65,7 @@ def world(tmp_path, monkeypatch) -> World:
     monkeypatch.setenv("ENGRAM_RESUME_HOOK_BUDGET_S", "14")
     monkeypatch.setenv(prompt_recall.BUDGET_ENV, "60")
     eng = Engram(root=root)
+    eng.update_profile({"language": "English"})  # the lines below are compared in English
     lesson = eng.add_lesson({"summary": PORT_TITLE, "detail": "BODYMARK", "domain": "testing",
                              "tier": "staging"}, project_folder=str(project))
     assert eng.promote_knowledge(lesson["id"])["status"] == "promoted"
@@ -181,7 +182,7 @@ def test_session_start_counts_only_what_the_brief_lists(tmp_path, monkeypatch, r
 
     answer = _answer(run(auto_inject_resume_brief, {"session_id": "s-0", "cwd": str(project)}))
 
-    assert answer["systemMessage"] == PREFIX + "resume brief loaded"
+    assert answer["systemMessage"] == PREFIX + "已载入续接简报"  # no language set
     (event,) = activity.read_events(data_dir=root)
     assert event["counts"] == {"lessons": 0, "decisions": 0, "open_items": 0}
     assert event["items"] == []
@@ -312,18 +313,24 @@ def test_lines_follow_the_language_preference(world, run):
 
 @pytest.mark.parametrize("value, expected", [("中文", "zh"), ("zh", "zh"), ("zh-CN", "zh"),
                                              ("Chinese", "zh"), ("简体中文", "zh"),
-                                             ("English", "en"), ("en", "en"), ("Deutsch", "en")])
+                                             ("English", "en"), ("en", "en"), ("en-US", "en"),
+                                             ("Deutsch", "zh")])
 def test_language_values(world, value, expected):
     _set_language(world, value)
     assert _presence.language() == expected
 
 
-def test_language_is_english_without_a_readable_preference(world):
-    assert _presence.language() == "en"  # nothing set
+def test_language_without_a_readable_preference_is_the_default_of_the_command_line(world):
+    from piia_engram import i18n
+
+    assert i18n._runtime_lang is None
     profile = world.root / "identity" / "profile.json"
-    profile.parent.mkdir(parents=True, exist_ok=True)
+    Engram(root=world.root).update_profile({"language": ""})
+    assert _presence.language() == i18n.get_lang() == "zh"  # nothing set
+    profile.unlink()
+    assert _presence.language() == i18n.get_lang() == "zh"  # no profile
     profile.write_text("{ not json", encoding="utf-8")
-    assert _presence.language() == "en"
+    assert _presence.language() == i18n.get_lang() == "zh"
 
 
 # ---------------------------------------------------------------------------

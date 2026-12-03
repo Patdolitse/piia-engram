@@ -14,7 +14,7 @@ from datetime import datetime, timezone, tzinfo
 from pathlib import Path
 from typing import Any
 
-from . import activity
+from . import activity, presence
 
 DEFAULT_DAYS = 7
 MAX_DAYS = activity.RETENTION_DAYS
@@ -89,10 +89,10 @@ def pending_count(eng: Any) -> int | None:
 def store_language(eng: Any) -> str:
     """``"en"`` or ``"zh"`` from the owner's stored language preference."""
     try:
-        raw = str((eng.get_profile() or {}).get("language", "") or "")
+        raw = (eng.get_profile() or {}).get("language", "")
     except Exception:
         raw = ""
-    return "en" if raw.strip().lower().startswith("en") else "zh"
+    return presence.language_of(raw)
 
 
 def _aware(now: datetime | None) -> datetime:
