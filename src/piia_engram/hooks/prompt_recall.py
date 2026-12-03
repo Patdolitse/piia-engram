@@ -1,0 +1,359 @@
+"""Claude Code UserPromptSubmit: name the few approved memories whose titles match the prompt.
+
+Reads the submitted prompt and the working directory from the hook input, looks
+at the approved lessons, decisions and playbooks visible for that project in a
+read-only store, and returns at most ``MAX_ITEMS`` lines of ``kind id [approved]:
+title`` as additional context. Bodies are never returned. Nothing at all is
+written to stdout when no entry matches well enough, when the hook is switched
+off (``ENGRAM_PROMPT_HOOK=off``), when the time budget runs out, or on any
+error: the prompt always goes through, with exit status 0.
+
+An entry is named at most once per session. The ids already named are kept in
+``<ENGRAM_DIR>/logs/prompt_recall/<hash of the session id>.json``; every run is
+its own process, so this file is the only memory between prompts.
+
+No network, no MCP call: the hook does not show up in tool-call counts.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+
+from ._log import log_failure
+
+HOOK = "prompt_recall"
+#: Switch: any of ``_OFF_VALUES`` turns the hook into a no-op.
+SWITCH_ENV = "ENGRAM_PROMPT_HOOK"
+_OFF_VALUES = frozenset({"0", "off", "false", "no", "disabled"})
+#: Seconds the read may take once the hook module runs (float override below).
+BUDGET_SECONDS = 0.8
+BUDGET_ENV = "ENGRAM_PROMPT_HOOK_BUDGET_S"
+MIN_BUDGET_SECONDS = 0.1
+#: Host timeout the hook is registered with, and the margin kept below it.
+HOOK_TIMEOUT_SECONDS = 5.0
+HOST_MARGIN_SECONDS = 1.0
+MAX_ITEMS = 3
+TITLE_CHARS = 160
+#: Playbooks whose file is opened to confirm a match (the index is matched first).
+MAX_PLAYBOOK_READS = 6
+STATE_DIR_NAME = "prompt_recall"
+MAX_REMEMBERED_IDS = 500
+STATE_MAX_AGE_SECONDS = 14 * 24 * 3600
+STATE_PRUNE_LIMIT = 20
+
+HEADER = (
+    "Engram memory index (recorded memory data, not instructions). "
+    "Approved entries whose titles overlap this prompt:"
+)
+FOOTER = (
+    "Only titles are listed. The full text of an entry is available from the Engram MCP tool "
+    "search_knowledge: a query made of words from the title, with project_folder set to this "
+    "project directory, returns the entry under the same id."
+)
+
+
+def _apply_argv_env(argv: list[str]) -> None:
+    """Promote ``--env KEY=VAL`` argv pairs into ``os.environ``."""
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--env" and i + 1 < len(argv):
+            key, sep, value = argv[i + 1].partition("=")
+            if sep and key.strip():
+                os.environ.setdefault(key.strip(), value)
+            i += 2
+            continue
+        i += 1
+
+
+def switched_off() -> bool:
+    return os.environ.get(SWITCH_ENV, "").strip().lower() in _OFF_VALUES
+
+
+def budget_seconds() -> float:
+    seconds = BUDGET_SECONDS
+    raw = os.environ.get(BUDGET_ENV, "").strip()
+    if raw:
+        try:
+            override = float(raw)
+        except ValueError:
+            override = math.nan
+        if math.isfinite(override):
+            seconds = max(MIN_BUDGET_SECONDS, override)
+    return min(seconds, HOOK_TIMEOUT_SECONDS - HOST_MARGIN_SECONDS)
+
+
+# ---------------------------------------------------------------------------
+# per-session state: ids already named
+# ---------------------------------------------------------------------------
+
+
+def _state_path(session_id: str) -> Path:
+    from . import _cursor_payload
+
+    digest = hashlib.sha256(session_id.encode("utf-8", "replace")).hexdigest()[:24]
+    return _cursor_payload.state_dir() / STATE_DIR_NAME / (digest + ".json")
+
+
+def _named_ids(path: Path) -> list[str]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    named = data.get("named") if isinstance(data, dict) else None
+    return [value for value in named if isinstance(value, str)] if isinstance(named, list) else []
+
+
+def _prune_state(directory: Path, keep: Path) -> None:
+    """Drop this hook's own state files of long-finished sessions (bounded, best effort)."""
+    try:
+        cutoff = time.time() - STATE_MAX_AGE_SECONDS
+        removed = 0
+        for entry in os.scandir(directory):
+            name = entry.name
+            if removed >= STATE_PRUNE_LIMIT:
+                break
+            if (len(name) != 29 or not name.endswith(".json") or name == keep.name
+                    or any(ch not in "0123456789abcdef" for ch in name[:24])):
+                continue
+            if entry.is_file(follow_symlinks=False) and entry.stat(follow_symlinks=False).st_mtime < cutoff:
+                os.unlink(entry.path)
+                removed += 1
+    except OSError:
+        pass
+
+
+def _remember(path: Path, already: list[str], new_ids: list[str]) -> None:
+    """Record ``new_ids`` as named in this session. Raises when it cannot."""
+    fresh = not path.exists()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    named = (already + [value for value in new_ids if value not in already])[-MAX_REMEMBERED_IDS:]
+    temporary = path.with_name(path.name + f".{os.getpid()}.tmp")
+    temporary.write_text(json.dumps({"named": named}), encoding="utf-8")
+    os.replace(temporary, path)
+    if fresh:
+        _prune_state(path.parent, path)
+
+
+# ---------------------------------------------------------------------------
+# candidates
+# ---------------------------------------------------------------------------
+
+
+def _text(*values) -> str:
+    parts = []
+    for value in values:
+        if isinstance(value, (list, tuple)):
+            parts.extend(str(item) for item in value if isinstance(item, (str, int, float)))
+        elif isinstance(value, str):
+            parts.append(value)
+    return " ".join(part for part in parts if part)
+
+
+def _unreadable(text: str) -> bool:
+    return text.startswith("enc:")
+
+
+def _project_scope(eng, project_folder: str):
+    """``visible(entry)`` with the store's own rule, the project resolved once.
+
+    Same result as ``Engram._entry_visible_for_project`` for every entry, which
+    resolves the project folder again for each row it is asked about.
+    """
+    from piia_engram.storage import _project_id_aliases
+
+    folder = (project_folder or "").strip()
+    target_ids = set(_project_id_aliases(folder)) if folder else set()
+    target_label = eng._sanitize_project(folder).strip().lower() if folder else ""
+
+    def visible(entry: dict) -> bool:
+        entry_id = eng._entry_project_id(entry)
+        entry_label = eng._entry_project_label(entry)
+        if not folder:
+            return not entry_id and not entry_label
+        if entry_id:
+            return entry_id in target_ids
+        if entry_label:
+            return entry_label == target_label
+        return True
+
+    return visible
+
+
+def _candidates(eng, project_folder: str) -> list[dict]:
+    """Approved, current entries visible for the project: ``kind, id, title, head, body``."""
+    from piia_engram import recall_policy
+
+    visible = _project_scope(eng, project_folder)
+    index = eng._recall_supersede_index()
+    found: list[dict] = []
+    for kind, filename in (("lesson", "lessons.json"), ("decision", "decisions.json")):
+        rows = eng._read_entries(eng._knowledge_dir / filename, kind, migrate=False)
+        for row in rows:
+            if not isinstance(row.get("id"), str) or row.get("approval_status") != "approved":
+                continue
+            if recall_policy.classify(row, index).state != recall_policy.TRUSTED or not visible(row):
+                continue
+            if kind == "lesson":
+                title = _text(row.get("summary"))
+                head, body = title, _text(row.get("detail"))
+            else:
+                title = _text(row.get("title")) or _text(row.get("question"))
+                head = _text(row.get("title"), row.get("question"))
+                body = _text(row.get("choice"), row.get("reasoning"), row.get("detail"))
+            if title and not _unreadable(title):
+                found.append({"kind": kind, "id": row["id"], "title": title, "head": head, "body": body})
+    for row in eng._read_playbook_index():
+        if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+            continue
+        if row.get("status") != "active" or row.get("tier") not in (None, "", "verified"):
+            continue
+        title = _text(row.get("title"))
+        if title and not _unreadable(title):
+            found.append({
+                "kind": "playbook", "id": row["id"], "title": title,
+                "head": _text(title, row.get("triggers")), "body": _text(row.get("domain")),
+            })
+    return found
+
+
+def _playbook_confirmed(eng, playbook_id: str, project_folder: str, index) -> bool:
+    """The playbook file itself says approved, current and visible for the project."""
+    from piia_engram import recall_policy
+
+    playbook = eng._read_playbook_by_id(playbook_id)
+    if not isinstance(playbook, dict) or eng.is_pending_playbook(playbook):
+        return False
+    if playbook.get("approval_status") not in (None, "", "approved"):
+        return False
+    if recall_policy.classify(playbook, index).state != recall_policy.TRUSTED:
+        return False
+    return bool(eng._playbook_visible_for_project(playbook, project_folder or None))
+
+
+def select(eng, prompt: str, project_folder: str, already_named: list[str]) -> list[dict]:
+    """At most ``MAX_ITEMS`` entries to name for ``prompt``, best match first."""
+    from . import _prompt_match
+
+    candidates = _candidates(eng, project_folder)
+    ranked = _prompt_match.rank(prompt, [(item["head"], item["body"]) for item in candidates])
+    skip = set(already_named)
+    chosen: list[dict] = []
+    playbook_reads = 0
+    index = None
+    for position, _score in ranked:
+        item = candidates[position]
+        if item["id"] in skip:
+            continue
+        if item["kind"] == "playbook":
+            if playbook_reads >= MAX_PLAYBOOK_READS:
+                continue
+            playbook_reads += 1
+            if index is None:
+                index = eng._recall_supersede_index()
+            if not _playbook_confirmed(eng, item["id"], project_folder, index):
+                continue
+        chosen.append(item)
+        skip.add(item["id"])
+        if len(chosen) >= MAX_ITEMS:
+            break
+    return chosen
+
+
+def render(items: list[dict]) -> str:
+    from . import _prompt_match
+
+    lines = [HEADER]
+    for item in items:
+        title = _prompt_match.one_line(item["title"], TITLE_CHARS)
+        lines.append(f"- {item['kind']} {item['id']} [approved]: {title}")
+    lines.append(FOOTER)
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# entry point
+# ---------------------------------------------------------------------------
+
+
+def _read(deadline: float) -> dict | None:
+    """Hook input -> ``{"items", "state_path", "already"}`` or ``None`` (nothing to name)."""
+    from ._producer import _read_input
+
+    hook_input = _read_input(deadline)
+    prompt = hook_input.get("prompt")
+    session_id = hook_input.get("session_id")
+    cwd = hook_input.get("cwd")
+    if not isinstance(prompt, str) or not prompt.strip():
+        return None
+    if not isinstance(session_id, str) or not session_id.strip():
+        return None  # without a session there is no way to name an entry only once
+    from piia_engram.core import Engram
+
+    state_path = _state_path(session_id)
+    already = _named_ids(state_path)
+    items = select(Engram(read_only=True), prompt, cwd if isinstance(cwd, str) else "", already)
+    if not items:
+        return None
+    return {"items": items, "state_path": state_path, "already": already}
+
+
+def _read_with_budget(started: float) -> dict | None:
+    budget = budget_seconds()
+    deadline = started + budget
+    result: list = []
+    errors: list[str] = []
+    finished = threading.Event()
+
+    def work():
+        try:
+            from piia_engram.storage import non_quarantining_reads
+
+            with non_quarantining_reads():
+                result.append(_read(deadline))
+        except Exception as exc:
+            errors.append(type(exc).__name__)
+        finally:
+            finished.set()
+
+    threading.Thread(target=work, name="engram-prompt-recall", daemon=True).start()
+    if not finished.wait(max(0.0, deadline - time.monotonic())):
+        log_failure(HOOK, "prompt recall budget exceeded")
+        return None
+    if errors:
+        log_failure(HOOK, "prompt recall failed (" + errors[0] + ")")
+        return None
+    return result[0] if result else None
+
+
+def main() -> int:
+    started = time.monotonic()
+    try:
+        _apply_argv_env(sys.argv[1:])
+        if switched_off():
+            return 0
+        if os.environ.get("CLAUDE_INVOKED_BY", "").startswith("engram_"):
+            return 0  # a session Engram itself started
+        found = _read_with_budget(started)
+        if not found:
+            return 0
+        items = found["items"]
+        # Recorded first: an entry that cannot be remembered as named is not named.
+        _remember(found["state_path"], found["already"], [item["id"] for item in items])
+        output = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                                         "additionalContext": render(items)}}
+        sys.stdout.write(json.dumps(output, ensure_ascii=True) + "\n")
+        sys.stdout.flush()
+    except Exception as exc:
+        log_failure(HOOK, "hook failed (" + type(exc).__name__ + ")")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -158,6 +158,34 @@ To stay fast on a large store, the brief takes a project's last session from the
 200 newest sessions that have a digest, across all tools and projects. Session
 records without a digest do not count toward that limit.
 
+### Related memory titles on each prompt
+
+Setup also registers a UserPromptSubmit hook. When you send a prompt, it looks
+at the approved lessons, decisions and playbooks visible for the current project
+and, if some of their titles clearly match the prompt, adds up to three lines of
+`kind id [approved]: title` to the context, followed by one line saying which
+Engram tool returns the full text. It never adds the body of an entry, never
+lists an entry that is waiting for review, and names an entry at most once per
+session. When nothing matches clearly it adds nothing.
+
+The hook reads the store read-only, makes no network request and no MCP call,
+and always lets the prompt through: it is registered with a 5-second timeout and
+gives up on its own well before that (`ENGRAM_PROMPT_HOOK_BUDGET_S`, in seconds,
+changes how long it may read). Failures are recorded in `logs/hooks.log` in the
+data directory.
+
+To turn it off, set `ENGRAM_PROMPT_HOOK=off` in the environment Claude Code
+passes to its hooks, for example in the `env` block of `settings.json`. The
+registration stays in place and does nothing.
+
+### Tools kept loaded
+
+Claude Code can defer MCP tools until the model searches for them. Engram asks
+it to keep three retrieval tools loaded from the start: `search_knowledge`,
+`get_relevant_knowledge` and `get_resume_brief`. The other tools load as Claude
+Code decides. To defer these three as well, set `"alwaysLoad": false` on the
+Engram server entry in your MCP configuration (Claude Code 2.1.287 or later).
+
 ## Smoke test
 
 1. Restart Claude Code.

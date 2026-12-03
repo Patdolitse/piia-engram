@@ -221,7 +221,9 @@ class TestRegistration:
             (hook,) = _hooks(settings, event)
             assert hook["command"] == WIN_PY and hook["args"][0] == "-m"
             assert not W._hook_command_has_unquoted_backslash(hook, windows=True)
-        rows = doctor._claude_hook_rows(Path.home())
+        # The per-prompt hook has its own row (test_hook_prompt_recall_registration.py).
+        rows = [row for row in doctor._claude_hook_rows(Path.home())
+                if row["event"] != "UserPromptSubmit"]
         assert len(rows) == 4 and all(row["registered"] for row in rows)
         assert "async" not in _hooks(settings, "SessionStart")[0]
 

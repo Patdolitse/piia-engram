@@ -187,3 +187,46 @@ def apply_tool_annotations(server: Any) -> int:
             continue
         applied += 1
     return applied
+
+
+#: ``_meta`` key a client reads to keep a tool loaded instead of deferring it
+#: behind its tool search (Claude Code: "Mark a tool to load upfront").
+ALWAYS_LOAD_META_KEY = "anthropic/alwaysLoad"
+#: The retrieval tools marked that way: search by words, knowledge for a
+#: project path, and the resume brief. Every other tool stays as the client
+#: decides. A client that does not know the key ignores it.
+ALWAYS_LOAD_TOOLS = frozenset({
+    "search_knowledge",
+    "get_relevant_knowledge",
+    "get_resume_brief",
+})
+
+
+def apply_always_load(server: Any) -> int:
+    """Mark ``ALWAYS_LOAD_TOOLS`` with ``ALWAYS_LOAD_META_KEY`` in their ``_meta``.
+
+    Same contract as :func:`apply_tool_annotations`: works on the registered
+    tools, keeps any ``_meta`` a tool already has, and does nothing (never
+    raises) when the installed ``mcp`` has no tool table or its tool model has
+    no ``meta`` field.
+    """
+    tools = getattr(getattr(server, "_tool_manager", None), "_tools", None)
+    if not isinstance(tools, dict):
+        return 0
+    applied = 0
+    for name in sorted(ALWAYS_LOAD_TOOLS):
+        tool = tools.get(name)
+        if tool is None:
+            continue
+        fields = getattr(type(tool), "model_fields", None)
+        if fields is None or "meta" not in fields:
+            continue
+        try:
+            current = getattr(tool, "meta", None)
+            merged = dict(current) if isinstance(current, dict) else {}
+            merged[ALWAYS_LOAD_META_KEY] = True
+            tool.meta = merged
+        except Exception:
+            continue
+        applied += 1
+    return applied

@@ -1,0 +1,155 @@
+"""Conservative lexical match between a user prompt and memory headlines.
+
+Used by the per-prompt hook (``prompt_recall``). Pure and stdlib-only: no store
+access, no network, no model. The gate prefers silence: an entry is named only
+when the prompt shares several informative words with the entry's headline, and
+words that most entries of the store share (a project name, say) count for
+almost nothing.
+
+Tokens
+    Latin words and numbers, lower-cased, lightly stemmed, without stop words;
+    CJK text as character bigrams (each worth half a word).
+Rarity
+    ``ln((N + 1) / df) / ln(N + 1)`` over the candidate entries: 1.0 for a word
+    only one entry has, near 0 for a word every entry has.
+Score
+    Sum over the prompt's words found in the entry of ``rarity x unit``, counted
+    in full for the headline and at ``BODY_WEIGHT`` for the body.
+Gate
+    At least ``MIN_HEAD_UNITS`` matched headline words, and a score of at least
+    ``max(MIN_SCORE, QUERY_SCALE x prompt words)`` so that a long prompt needs
+    proportionally more overlap than a short one.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from typing import Iterable, Sequence
+
+#: Prompt characters looked at; the rest of a very long prompt is ignored.
+MAX_PROMPT_CHARS = 4000
+#: Body characters looked at per entry.
+MAX_BODY_CHARS = 1500
+MIN_HEAD_UNITS = 2.0
+MIN_SCORE = 2.0
+QUERY_SCALE = 0.12
+BODY_WEIGHT = 0.5
+CJK_UNIT = 0.5
+
+_STOP_WORDS = frozenset("""
+about above after again all also and any are because been before being below between both but
+can cannot could did does doing done down during each else even every few for from further had
+has have having her here hers him his how into its itself just let like more most much must
+myself new not now off once one only other our ours out over own same shall she should some
+such than that the their theirs them then there these they this those through too under until
+upon very was way were what when where which while who whom why will with without would you
+your yours yet via per
+add added adding change changed changes check code create created does file files fix fixed
+function get give implement keep look make makes making need needs please put run see set
+show still sure take tell thing things time try update updated use used uses using want wants
+work works write
+""".split())
+
+_CJK_STOP_CHARS = frozenset("的了是在我你他她它们这那吗呢吧啊把请和与就都也")
+_CJK_STOP_BIGRAMS = frozenset("""
+一下 一个 如何 怎么 什么 可以 需要 修改 添加 文件 代码 问题 现在 然后 没有 不是 还是 或者 以及
+进行 使用 实现 功能 时候 处理 增加 看看 继续 帮忙 一些 这样 那样 已经 应该 能否 能不
+""".split())
+
+_CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+_WORD = re.compile(r"[a-z0-9]+")
+_CJK_RUN = re.compile(r"[一-鿿]+")
+
+
+def _stem(word: str) -> str:
+    if len(word) > 4 and word.endswith("ies"):
+        word = word[:-3] + "y"
+    else:
+        for suffix in ("ing", "ly", "ed", "s"):
+            if word.endswith(suffix) and len(word) - len(suffix) >= 4 and not word.endswith("ss"):
+                word = word[: -len(suffix)]
+                break
+    if len(word) > 4 and word.endswith("e"):
+        word = word[:-1]
+    return word
+
+
+def tokens(text: str) -> dict[str, float]:
+    """Informative tokens of ``text`` with their unit weight."""
+    found: dict[str, float] = {}
+    if not text:
+        return found
+    for word in _WORD.findall(_CAMEL.sub(" ", text).lower()):
+        if word.isdigit():
+            if len(word) >= 2:
+                found[word] = 1.0
+            continue
+        if len(word) < 3 or word in _STOP_WORDS:
+            continue
+        stem = _stem(word)
+        if stem not in _STOP_WORDS:
+            found[stem] = 1.0
+    for run in _CJK_RUN.findall(text):
+        for i in range(len(run) - 1):
+            bigram = run[i:i + 2]
+            if bigram in _CJK_STOP_BIGRAMS or bigram[0] in _CJK_STOP_CHARS or bigram[1] in _CJK_STOP_CHARS:
+                continue
+            found[bigram] = CJK_UNIT
+    return found
+
+
+def rank(prompt: str, entries: Sequence[tuple[str, str]]) -> list[tuple[int, float]]:
+    """Indexes of the ``(head, body)`` entries that pass the gate, best first.
+
+    Ties keep the input order, so the caller decides which of two equal entries
+    comes first.
+    """
+    query = tokens((prompt or "")[:MAX_PROMPT_CHARS])
+    query_units = sum(query.values())
+    if query_units < MIN_HEAD_UNITS or not entries:
+        return []
+    heads: list[dict[str, float]] = []
+    bodies: list[dict[str, float]] = []
+    frequency: dict[str, int] = {}
+    for head, body in entries:
+        head_tokens = tokens(head or "")
+        body_tokens = tokens((body or "")[:MAX_BODY_CHARS])
+        heads.append(head_tokens)
+        bodies.append(body_tokens)
+        for token in set(head_tokens) | set(body_tokens):
+            if token in query:
+                frequency[token] = frequency.get(token, 0) + 1
+    if not frequency:
+        return []
+    scale = math.log(len(entries) + 1)
+    rarity = {
+        token: math.log((len(entries) + 1) / count) / scale for token, count in frequency.items()
+    }
+    needed = max(MIN_SCORE, QUERY_SCALE * query_units)
+    passed: list[tuple[int, float]] = []
+    for index, (head_tokens, body_tokens) in enumerate(zip(heads, bodies)):
+        head_units = 0.0
+        score = 0.0
+        for token, unit in query.items():
+            if token in head_tokens:
+                head_units += unit
+                score += rarity[token] * unit
+            elif token in body_tokens:
+                score += rarity[token] * unit * BODY_WEIGHT
+        if head_units >= MIN_HEAD_UNITS and score >= needed:
+            passed.append((index, score))
+    passed.sort(key=lambda pair: -pair[1])
+    return passed
+
+
+def one_line(text: object, limit: int) -> str:
+    """``text`` as one line of at most ``limit`` characters, angle brackets escaped."""
+    line = " ".join(str(text or "").split())
+    if len(line) > limit:
+        line = line[: max(0, limit - 3)].rstrip() + "..."
+    return line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def unique(values: Iterable[str]) -> list[str]:
+    return list(dict.fromkeys(value for value in values if value))

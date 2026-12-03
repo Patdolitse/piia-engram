@@ -289,6 +289,12 @@ def _claude_hook_rows(home: Path) -> list[dict]:
              "piia_engram.hooks.auto_absorb_compact"),
             "any",
         ),
+        (
+            "UserPromptSubmit",
+            "UserPromptSubmit (related memory titles)",
+            ("piia_engram.hooks.prompt_recall",),
+            "any",
+        ),
     )
 
     rows: list[dict] = []
@@ -1647,6 +1653,13 @@ def _run_functional_checks(*, fix: bool = False, days: int | None = None) -> int
              "piia_engram.hooks.auto_absorb_compact"),
             "any",
             W._inject_claude_code_postcompact_hook,
+        ),
+        (
+            "UserPromptSubmit",
+            "UserPromptSubmit (related memory titles)",
+            ("piia_engram.hooks.prompt_recall",),
+            "any",
+            W._inject_claude_code_userpromptsubmit_hook,
         ),
     )
 

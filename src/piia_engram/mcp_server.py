@@ -1870,10 +1870,14 @@ except ImportError:  # plain-script mode (no package context)
 # set once every tool module is imported. Not access control: strict mode and
 # governance decide who may do what.
 try:
+    from .tool_annotations import apply_always_load as _apply_always_load  # noqa: E402
     from .tool_annotations import apply_tool_annotations as _apply_tool_annotations  # noqa: E402
 except ImportError:  # plain-script mode (no package context)
+    from tool_annotations import apply_always_load as _apply_always_load  # type: ignore[no-redef]  # noqa: E402
     from tool_annotations import apply_tool_annotations as _apply_tool_annotations  # type: ignore[no-redef]  # noqa: E402
 
+# A few retrieval tools ask the client to keep them loaded (see ALWAYS_LOAD_TOOLS).
+_apply_always_load(mcp)
 _apply_tool_annotations(mcp)
 _apply_tool_tier()
 

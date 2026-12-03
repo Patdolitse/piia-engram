@@ -888,6 +888,7 @@ _HOOK_MODULES = {
     "auto_save_on_stop": "piia_engram.hooks.auto_save_on_stop",
     "auto_inject_resume_brief": "piia_engram.hooks.auto_inject_resume_brief",
     "auto_absorb_compact": "piia_engram.hooks.auto_absorb_compact",
+    "prompt_recall": "piia_engram.hooks.prompt_recall",
 }
 
 
@@ -1550,6 +1551,7 @@ _CLAUDE_HOOK_SPECS: tuple[tuple[str, tuple[str, ...], bool], ...] = (
     ("SessionStart",
      ("auto_inject_resume_brief", "piia_engram.hooks.auto_inject_resume_brief"), False),
     ("PostCompact", ("auto_absorb_compact", "piia_engram.hooks.auto_absorb_compact"), False),
+    ("UserPromptSubmit", ("piia_engram.hooks.prompt_recall",), False),
 )
 #: Claude Code's settings.json is small; past this size it is not parsed.
 _HOOK_CHECK_MAX_BYTES = 4 * 1024 * 1024
@@ -1781,6 +1783,42 @@ def _inject_claude_code_postcompact_hook(
             "piia_engram.hooks.auto_absorb_compact",
         ),
         async_hook=True,
+        force_rewrite=force_rewrite,
+        file_safety_root=file_safety_root,
+        authorized_external_write=authorized_external_write,
+        # The store the hook opens: setup's chosen directory unless given.
+        data_dir=data_dir if data_dir is not None else file_safety_root,
+    )
+
+
+def _inject_claude_code_userpromptsubmit_hook(
+    python_path: str,
+    *,
+    force_rewrite: bool = False,
+    file_safety_root: str | Path | None = None,
+    authorized_external_write: bool = False,
+    data_dir: str | Path | None = None,
+) -> str | None:
+    """Register the UserPromptSubmit hook that names related memory titles.
+
+    Fires on every prompt the user submits. The hook module reads the store
+    read-only and answers with ``hookSpecificOutput.additionalContext`` or
+    with nothing; ``ENGRAM_PROMPT_HOOK=off`` in Claude Code's environment
+    turns it into a no-op without touching this registration.
+
+    Synchronous like SessionStart: Claude Code adds the context only when
+    the hook has answered before the prompt is processed. The timeout is
+    short because the prompt waits for the hook; the module gives up well
+    before it (``hooks.prompt_recall.HOOK_TIMEOUT_SECONDS`` is this value).
+    """
+    return _inject_claude_code_hook_for_event(
+        python_path,
+        event="UserPromptSubmit",
+        module=_HOOK_MODULES["prompt_recall"],
+        status_message="Engram 相关记忆标题...",
+        timeout=5,
+        marker_keywords=("piia_engram.hooks.prompt_recall",),
+        async_hook=False,
         force_rewrite=force_rewrite,
         file_safety_root=file_safety_root,
         authorized_external_write=authorized_external_write,
@@ -3707,6 +3745,15 @@ def _apply_external_configs(
         if pc_result:
             print(_t(f"  🔗 已注册 PostCompact 摘要吸收 Hook（v3.30）",
                      f"  🔗 Registered PostCompact summary-absorb hook (v3.30)"))
+        # Per-prompt titles of related approved memories (read-only).
+        up_result = _inject_claude_code_userpromptsubmit_hook(
+            python_path,
+            file_safety_root=selected_data_dir,
+            authorized_external_write=True,
+        )
+        if up_result:
+            print(_t("  🔗 已注册 UserPromptSubmit 相关记忆标题 Hook",
+                     "  🔗 Registered UserPromptSubmit related-memory-titles hook"))
 
     return success, failed, manual
 
