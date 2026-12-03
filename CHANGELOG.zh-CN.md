@@ -6,47 +6,33 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/)。版本号遵循[语义化版本](https://semver.org/)。
 
-## [Unreleased]
+## [4.31.0] - 2026-12-03
 
 ### 新增
 
-- `engram loops` 列出续接简报交接的开放事项（当前焦点、下一步、卡点、约束、上次失败原因）；`engram loops close <id> --status done|cancelled|obsolete` 关闭其中一项，下一个会话就不会再被引去做已经做完的事；`engram loops reopen <id>` 撤销关闭。两者默认只预览，加 `--yes` 才执行，会写入审计日志，都是本地 Owner 命令，AI 客户端不能调用。更晚的记录再次写到已关闭的事项时，它会重新显示。详见[用户指南](docs/user-guide.zh-CN.md)。
-
-- 项目检查点里保存的“下一步”，如果同一项目更晚的会话把同一件事列为已完成，就不再显示。更晚的会话没有提到检查点里的事项时，事项会保留，简报里多一行 `open_items`，说明它们来自较早的检查点。
-
-- Claude Code：新增一个每次提问时运行的 hook（UserPromptSubmit）。`engram setup` 和 `engram doctor --fix` 默认会注册它，与现有 hook 一起。当前项目里已批准的经验、决策或 Playbook 的标题与提问明显相符时，它往上下文里加最多三行 `[approved] 类型 id: 标题`，外加一行说明哪些 Engram 工具能取到正文；否则什么都不加。同一主题有一新一旧两条已批准条目时，先列较新的那条；已被取代、归档或停用的条目从不列出。它从不加入条目正文，同一条目每个会话最多列一次，只读访问存储，不发起网络请求，并且始终放行提问。“已批准”指你在 `engram review` 里批准过、用 `engram confirm` 确认过或置顶过、且之后内容没有被修改的条目；AI 经 MCP 做的确认不算。一条都还没审核过的存储不会得到任何内容。关闭方式：在 Claude Code 传给 hook 的环境里设置 `ENGRAM_PROMPT_HOOK=off`（例如 `settings.json` 的 `env` 块）。详见 [Claude Code](docs/integrations/claude-code.md)。
-
-- Claude Code：`search_knowledge`、`get_relevant_knowledge` 和 `get_resume_brief` 被标记为会话一开始就加载，而不是等模型搜索工具时才加载。在 Engram 的 server 配置项上设置 `"alwaysLoad": false` 可恢复延迟加载。
-
-- 经验和决策可以带一个可选的 `applies_when`：用一句话说明这条在什么情况下适用。`add_lesson`、`add_decision`、`memory_store` 和 `update_knowledge` 都接受它；过长会被拒绝，不写入任何内容。它会显示在审核卡片上（并与提案要取代的那条的条件并排显示），能被搜索到，导出导入不丢失（导入时过长的条件会被截短并给出提示），也会显示在续接简报里该条目的那一行。没有这个字段的条目不受影响。
-
-- 可选功能：在处理 hook 队列的那个进程的环境里设置 `ENGRAM_LESSONS_FROM_FAILURES=1` 后，如果一个会话记录了某件事失败的原因，或会话摘要报告了一次用户纠正或一次已修复的失败并说明了发生的情况，每个会话最多产生一条经验提案。这类提案在任何审批模式下都进入待审队列等待审核。默认关闭。
-
-- 对待审的经验或决策，`engram review show <id>`（文本和 `--json`）与 `engram review interactive` 现在会显示一节“影响预览”：批准后会不会出现在本项目的续接简报里、会挤掉哪一条，或者为什么不会出现；用它自己的话组成的几个提问会不会让提问 hook 列出它，不会时说明原因；它与哪些条目高度相似、问题相同，会取代哪一条、会与哪一条并存；最后是一句描述性的结论。预览是只读模拟，不写入任何内容，`engram review show` 现在以只读方式打开存储。加 `--json` 时它在 `impact_preview` 键里。它只针对单个条目计算，审核列表和 `engram review export` 里没有；AI 客户端经 MCP 拿不到。详见[用户指南](docs/user-guide.zh-CN.md)。
-
-- Codex：`engram setup` 配置 Codex 时，现在还会在 Codex 的 `hooks.json`（在 `CODEX_HOME` 下，未设置时在 `~/.codex`）里注册两个 Engram hook：会话开始时注入与 Claude Code 相同的续接简报；每次提问时注入相符的已批准条目标题，与 Claude Code 的提问 hook 加的内容相同。Codex 只运行你信任过的新 hook 或改过的 hook：需要在 Codex 里打开 `/hooks`，信任一次这两个 Engram 条目。Codex 的 `config.toml` 自己声明了 hook 时，不会新建 `hooks.json`，`engram setup` 会打印需要手动加进去的命令。`ENGRAM_CODEX_HOOKS=off` 关闭这两个 hook（管不到改为运行 Claude Code 的 Engram hook 的条目，例如手动加的）；`ENGRAM_PROMPT_HOOK=off` 关闭所有客户端的提问时标题。详见 [Codex](docs/integrations/codex.md)。
-
-- Cursor：`engram setup` 配置 Cursor 时，现在还会在 `~/.cursor/hooks.json` 里注册 Engram 的会话开始 hook，新对话开始时带上续接简报。Cursor 没有提问时的标题注入。`ENGRAM_CURSOR_HOOKS=off` 关闭这个 hook。详见 [Cursor](docs/integrations/cursor.md)。
-
-- `engram doctor` 现在会在 Codex 或 Cursor 已配置 Engram（或其 `hooks.json` 里已有 Engram 条目）时检查它的 hook，否则只提示运行 `engram setup`；`engram doctor --fix` 会补上缺少的、修好起不来或找不到你的存储的 Engram 条目。重复的 Engram 条目在 Cursor 里会被去掉，在 Codex 里只报告不删除，因为删掉一条会让 Codex 跳过排在它后面的 hook，直到你重新信任。你自己的 hook 保持原样，文件改动前先备份；无法解析或不符合客户端文档格式的 `hooks.json` 只报告原因，不做改动。
+- Claude Code 与 Codex：提问 hook 在你的问题或项目里仍未完成的工作与已批准的经验、决策、操作手册明显相关时，加几行简短提示。只读本地存储，不加条目正文，不联网。`ENGRAM_PROMPT_HOOK=off` 关闭。
+- Codex 与 Cursor：`engram setup` 现在会注册 Engram 的 hook，新会话开始时带上续接简报。Codex 需要你在 `/hooks` 里信任一次。`ENGRAM_CODEX_HOOKS=off`、`ENGRAM_CURSOR_HOOKS=off` 分别关闭；`engram doctor` 会检查它们。
+- Claude Code：检索工具在会话开始时就加载。
+- `engram loops` 列出交给下一个会话的未完成事项，可以关闭或重新打开。
+- `engram review show` 预览批准一条待审条目后续接简报会有什么变化。
+- 经验和决策可以写明适用场景（`applies_when`）。
+- 可选：从记录下来的失败里提炼经验提案（`ENGRAM_LESSONS_FROM_FAILURES=1`），一律等你审核。
 
 ### 变更
 
-- **行为变化：** 续接简报里的经验和决策现在是简短的索引，不再是正文：每条一个标注、id 和标题，每类最多三条，与当前焦点和下一步最接近的排在前面。你在 `engram review` 里批准过、用 `engram confirm` 确认过或置顶过、且之后内容没有被修改的条目标为 `approved`；其它条目（例如 AI 在默认审批模式下经 MCP 保存并确认的）标为 `auto-extracted, unreviewed`；已批准的排在前面。两个小节的标题改为 `Lessons (index)` 和 `Decisions (index)`，其后有一行说明 `search_knowledge` 可以取到正文。待审条目仍然不出现。
-
-- **行为变化：** `engram setup` 为 Claude Code、Cursor、Codex 和 Windsurf 写入的默认指令片段，现在要求 AI 在接续之前的工作、或需要历史偏好、经验、决策时才读取记忆，只在出现值得长期保留的内容时才写入，并在你要求或工作暂停待续时才调用 `wrap_up_session`，而不是每个任务都读、每次会话结束都保存。`engram setup` 和 `engram doctor --fix` 会替换仍是旧版默认内容且未被改动的片段；你改过的片段不会被动。严格模式的片段不变。
-
-- **行为变化：** 新决策与已有决策问题相同、选择不同时，如果两者明显适用于不同的情况（项目不同，或 `applies_when` 不同），不再作为“取代旧决策”的提案。它在任何审批模式下仍然等你审核，但不取代任何条目：审核卡片会写明它与哪条决策问题相同、判断为适用情况不同、建议并存。批准后两条决策并存并互相关联；否决则丢弃这条新决策。主题标签不同不算适用情况不同。情况相同或分辨不出时，仍然是与以前一样的取代提案。
-
-- 提问 hook（Claude Code，以及现在的 Codex）也能照顾很短或接着上次的提问（如“继续”）：会一并列出与本项目交接里尚未关闭的事项（焦点、下一步、卡点）明显相符的已批准经验和决策，排在提问自己匹配到的条目之后，总数仍不超过三行，每行注明是哪个事项。用 `engram loops close` 关闭的、或已被后续会话完成的事项不会用到。其它提问只按提问自己的文字匹配；是否在接着之前的工作，看的是提问开头附近的词，所以开头附近带有“继续”“resume”这类词的具体提问（例如“fix the resume brief header”）也可能用到开放事项。条目的 `applies_when` 现在参与 hook 的匹配。
-
-- `get_relevant_knowledge` 会把与本项目开放事项相关的已批准经验排在前面，返回结构不变。
+- **行为变化：** 续接简报里的经验和决策改为简短索引，标明已批准或未审核；全文用 `search_knowledge` 取。后来的会话报告已完成的步骤不再交接。
+- **行为变化：** 默认指令块改为接续工作时读记忆、只在值得保留时写入。未改动过的旧默认块会被替换，你改过的不动。
+- **行为变化：** 适用场景明显不同的新决策，改为与原决策并存的提案，不再作为取代。
+- `get_relevant_knowledge` 把与未完成工作相关的经验排在前面。
 
 ### 修复
 
-- 续接简报里点名了两个取回工具和两个审核工具，它们并不是 MCP 工具。现在点名的是 `get_project_context` 和 `get_recent_context`，并说明待审条目由本地的 `engram review` 处理。
+- 续接简报不再提到不存在的工具。
+- 存储很大时续接简报仍然很快。
 
-- 生成续接简报的耗时不再随项目内经验和决策的数量增长；此前在有几千条的存储上，耗时可能超过会话开始 hook 的等待时间。
+### 发布证据
+
+发布前所需检查见[发布证据声明](release-evidence/README.md)。
 
 ## [4.30.0] - 2026-11-27
 
