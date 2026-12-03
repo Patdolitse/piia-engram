@@ -18,7 +18,7 @@
 
 - Claude Code：`search_knowledge`、`get_relevant_knowledge` 和 `get_resume_brief` 被标记为会话一开始就加载，而不是等模型搜索工具时才加载。在 Engram 的 server 配置项上设置 `"alwaysLoad": false` 可恢复延迟加载。
 
-- 经验和决策可以带一个可选的 `applies_when`：用一句话（最多 200 字符）说明这条在什么情况下适用。`add_lesson`、`add_decision`、`memory_store` 和 `update_knowledge` 都接受它；超长会被拒绝，不写入任何内容。它会显示在审核卡片上（并与提案要取代的那条的条件并排显示），能被搜索到，导出导入不丢失，也会显示在续接简报里该条目的那一行。没有这个字段的条目不受影响。
+- 经验和决策可以带一个可选的 `applies_when`：用一句话说明这条在什么情况下适用。`add_lesson`、`add_decision`、`memory_store` 和 `update_knowledge` 都接受它；过长会被拒绝，不写入任何内容。它会显示在审核卡片上（并与提案要取代的那条的条件并排显示），能被搜索到，导出导入不丢失，也会显示在续接简报里该条目的那一行。没有这个字段的条目不受影响。
 
 - 可选功能：在处理 hook 队列的那个进程的环境里设置 `ENGRAM_LESSONS_FROM_FAILURES=1` 后，如果一个会话记录了某件事失败的原因，或会话摘要报告了一次用户纠正或一次已修复的失败并说明了发生的情况，每个会话最多产生一条经验提案。这类提案在任何审批模式下都进入待审队列等待审核。默认关闭。
 

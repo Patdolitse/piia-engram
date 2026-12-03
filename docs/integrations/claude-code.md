@@ -178,8 +178,8 @@ so the hook does not list it; a store in which you have reviewed nothing yet
 gets no lines from this hook.
 
 The hook reads the store read-only, makes no network request and no MCP call,
-and always lets the prompt through: it is registered with a 5-second timeout and
-gives up on its own well before that (`ENGRAM_PROMPT_HOOK_BUDGET_S`, in seconds,
+and always lets the prompt through: it gives up on its own well before the
+hook timeout Claude Code applies (`ENGRAM_PROMPT_HOOK_BUDGET_S`, in seconds,
 changes how long it may read). Failures are recorded in `logs/hooks.log` in the
 data directory.
 
