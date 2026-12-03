@@ -24,7 +24,7 @@ wire size; their serialized JSON is not included in `estimated_tokens`. The cont
 does not promise that arbitrary-length fields fit in 128 tokens. Budgets below 128
 retain the identity fallback and report the absent handoff.
 
-The Claude Code and Cursor SessionStart hooks inject this brief, and that read has a
+The Claude Code, Codex and Cursor session-start hooks inject this brief, and that read has a
 time budget of 10 seconds by default, covering the Engram import and the store read.
 `ENGRAM_RESUME_HOOK_BUDGET_S` (seconds) overrides it: an invalid value uses the
 default, a value below 1 second is raised to 1, and the result is capped one second

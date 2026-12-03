@@ -335,11 +335,11 @@ Long-term knowledge and session continuity have separate review boundaries:
   reviewed the current content yet (a confirmation an agent makes over MCP does
   not count). An
   entry that has an `applies_when` shows it on its line. The full text is one
-  `search_knowledge` call away. In Claude Code, a hook that runs on each prompt
+  `search_knowledge` call away. In Claude Code and Codex, a hook that runs on each prompt
   can add the titles of up to three `approved` entries that match the prompt (for
   a short prompt or one that picks up earlier work, also entries that match an
   item still open in the project's handoff); see
-  [Claude Code](integrations/claude-code.md).
+  [Claude Code](integrations/claude-code.md) and [Codex](integrations/codex.md).
 - `get_relevant_knowledge` lists `approved` lessons related to the items still
   open in the project's handoff (focus, next steps, blockers) ahead of the others.
   Items you closed with `engram loops close` do not count.

@@ -35,7 +35,8 @@ review, import/export, local tool registry, and governance workflows.
 
 - when a session starts, the same resume brief Claude Code gets;
 - when you send a prompt, the titles of a few approved memories that match it,
-  or nothing when none does (the same lines Claude Code gets).
+  or nothing when none does (the same lines Claude Code gets; see
+  [Claude Code](claude-code.md#related-memory-titles-on-each-prompt)).
 
 Codex runs a new or changed hook only after you trust it: open `/hooks` in
 Codex once and trust the two Engram entries. Your own hooks in the file stay as

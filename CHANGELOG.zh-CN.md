@@ -22,6 +22,14 @@
 
 - 可选功能：在处理 hook 队列的那个进程的环境里设置 `ENGRAM_LESSONS_FROM_FAILURES=1` 后，如果一个会话记录了某件事失败的原因，或会话摘要报告了一次用户纠正或一次已修复的失败并说明了发生的情况，每个会话最多产生一条经验提案。这类提案在任何审批模式下都进入待审队列等待审核。默认关闭。
 
+- 对待审的经验或决策，`engram review show <id>`（文本和 `--json`）与 `engram review interactive` 现在会显示一节“影响预览”：批准后会不会出现在本项目的续接简报里、会挤掉哪一条，或者为什么不会出现；用它自己的话组成的几个提问会不会让提问 hook 列出它，不会时说明原因；它与哪些条目高度相似、问题相同，会取代哪一条、会与哪一条并存；最后是一句描述性的结论。预览是只读模拟，不写入任何内容，`engram review show` 现在以只读方式打开存储。加 `--json` 时它在 `impact_preview` 键里。它只针对单个条目计算，审核列表和 `engram review export` 里没有；AI 客户端经 MCP 拿不到。详见[用户指南](docs/user-guide.zh-CN.md)。
+
+- Codex：`engram setup` 配置 Codex 时，现在还会在 Codex 的 `hooks.json`（在 `CODEX_HOME` 下，未设置时在 `~/.codex`）里注册两个 Engram hook：会话开始时注入与 Claude Code 相同的续接简报；每次提问时注入相符的已批准条目标题，与 Claude Code 的提问 hook 加的内容相同。Codex 只运行你信任过的新 hook 或改过的 hook：需要在 Codex 里打开 `/hooks`，信任一次这两个 Engram 条目。Codex 的 `config.toml` 自己声明了 hook 时，不会新建 `hooks.json`，`engram setup` 会打印需要手动加进去的命令。`ENGRAM_CODEX_HOOKS=off` 关闭这两个 hook；`ENGRAM_PROMPT_HOOK=off` 关闭所有客户端的提问时标题。详见 [Codex](docs/integrations/codex.md)。
+
+- Cursor：`engram setup` 配置 Cursor 时，现在还会在 `~/.cursor/hooks.json` 里注册 Engram 的会话开始 hook，新对话开始时带上续接简报。Cursor 没有提问时的标题注入。`ENGRAM_CURSOR_HOOKS=off` 关闭这个 hook。详见 [Cursor](docs/integrations/cursor.md)。
+
+- `engram doctor` 现在会检查 Codex 和 Cursor 的 hook，`engram doctor --fix` 会补上缺少的、去掉重复的、修好起不来或找不到你的存储的 Engram 条目。你自己的 hook 保持原样，文件改动前先备份；无法解析或不符合客户端文档格式的 `hooks.json` 只报告原因，不做改动。
+
 ### 变更
 
 - **行为变化：** 续接简报里的经验和决策现在是简短的索引，不再是正文：每条一个标注、id 和标题，每类最多三条，与当前焦点和下一步最接近的排在前面。你在 `engram review` 里批准过、用 `engram confirm` 确认过或置顶过、且之后内容没有被修改的条目标为 `approved`；其它条目（例如 AI 在默认审批模式下经 MCP 保存并确认的）标为 `auto-extracted, unreviewed`；已批准的排在前面。两个小节的标题改为 `Lessons (index)` 和 `Decisions (index)`，其后有一行说明 `search_knowledge` 可以取到正文。待审条目仍然不出现。
@@ -29,6 +37,10 @@
 - **行为变化：** `engram setup` 为 Claude Code、Cursor、Codex 和 Windsurf 写入的默认指令片段，现在要求 AI 在接续之前的工作、或需要历史偏好、经验、决策时才读取记忆，只在出现值得长期保留的内容时才写入，并在你要求或工作暂停待续时才调用 `wrap_up_session`，而不是每个任务都读、每次会话结束都保存。`engram setup` 和 `engram doctor --fix` 会替换仍是旧版默认内容且未被改动的片段；你改过的片段不会被动。严格模式的片段不变。
 
 - **行为变化：** 新决策与已有决策问题相同、选择不同时，如果两者明显适用于不同的情况（项目不同，或 `applies_when` 不同），不再作为“取代旧决策”的提案。它在任何审批模式下仍然等你审核，但不取代任何条目：审核卡片会写明它与哪条决策问题相同、判断为适用情况不同、建议并存。批准后两条决策并存并互相关联；否决则丢弃这条新决策。主题标签不同不算适用情况不同。情况相同或分辨不出时，仍然是与以前一样的取代提案。
+
+- 提问 hook（Claude Code，以及现在的 Codex）也能照顾很短或接着上次的提问（如“继续”）：会一并列出与本项目交接里尚未关闭的事项（焦点、下一步、卡点）明显相符的已批准经验和决策，排在提问自己匹配到的条目之后，总数仍不超过三行，每行注明是哪个事项。用 `engram loops close` 关闭的、或已被后续会话完成的事项不会用到；具体的提问不会读取开放事项。条目的 `applies_when` 现在参与 hook 的匹配。
+
+- `get_relevant_knowledge` 会把与本项目开放事项相关的已批准经验排在前面，返回结构不变。
 
 ### 修复
 
