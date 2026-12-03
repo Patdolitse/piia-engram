@@ -200,6 +200,7 @@ export ENGRAM_SECRET="your-strong-passphrase"
 - `restricted_fields` filters sensitive profile fields from cold-start context
 - Optional agent governance (`ENGRAM_GOVERNANCE=1`) adds self-reported caller trust levels and disclosure receipts; it is not a hardened sandbox or cryptographic caller identity
 - Local audit logging is **on by default** — all read/write operations are recorded to `~/.engram/audit.log` (a local file, never sent anywhere); opt out with `ENGRAM_AUDIT=0`
+- A local activity record is **on by default**: when Engram delivered a session-start brief or a prompt-time hint to an AI client, and when an AI called one of its read tools (time, client, counts, entry IDs, session ID, project name; never prompt text or entry content). It stays in `logs/activity/` under your data folder (a local file per day, never sent anywhere, removed after 90 days); turn it off with `ENGRAM_ACTIVITY_LOG=off`
 
 **Recommendation:** Do not store passwords, API keys, or client PII in piia-engram. It is designed for personal AI context, not secrets management.
 

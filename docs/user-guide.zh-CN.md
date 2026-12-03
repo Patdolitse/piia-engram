@@ -319,6 +319,7 @@ staged 条目始终在你掌控之中：
 - Engram 每天发送一次匿名使用信号（随机安装 ID、版本、系统、Python 版本、AI 客户端名称、日期）。关闭方式：`engram telemetry off`、`ENGRAM_TELEMETRY=0` 或 `DO_NOT_TRACK=1`；CI 和容器环境中自动不发。
 - Engram 还会每天发送一次匿名使用计数：用了哪些工具、大致次数（分桶）、错误类别和记忆规模分桶，使用每天更换的 ID。关闭方式相同，此前的退出选择继续有效。每周反馈报告（`engram telemetry feedback on`）仍需显式开启。知识内容、提示词、AI 回复、文件路径、邮箱、错误正文从不发送；不保存 IP 地址。
 - 审计日志**默认开启**；它把读写操作记录到本地 `~/.engram/audit.log`（纯 JSON-lines，绝不外传）。可用 `ENGRAM_AUDIT=0` 关闭。
+- Engram 在本机保留一份活动记录，**默认开启**：它何时向 AI 客户端送了会话开始的简报或提问时的提示、AI 何时调用了它的读取工具。每行只有时间、客户端、条数、条目 ID、会话 ID 和项目名；不记提示词，不记条目正文，从不发送。文件在数据目录的 `logs/activity/` 下，每天一个，90 天后删除。可用 `ENGRAM_ACTIVITY_LOG=off` 关闭。
 - 按调用方治理层**默认关闭**；用 `ENGRAM_GOVERNANCE=1` 开启。当同一份记忆同时接给多个 AI 工具、自动化流程或远程桥接时建议开启；`engram status` 和 `engram doctor` 会显示它当前是否启用。
 - `engram setup` 不会在未经你确认（或显式 `--apply-external-config` 标志）的
   情况下改动外部客户端配置。

@@ -430,6 +430,13 @@ playbooks, project snapshots, recent contexts, and daily logs.
 - Audit logging is **on by default**; it records read/write operations to a
   local `~/.engram/audit.log` (plain JSON-lines, never sent anywhere). Opt out
   with `ENGRAM_AUDIT=0`.
+- Engram keeps a local activity record, **on by default**: when it delivered a
+  session-start brief or a prompt-time hint to an AI client, and when an AI
+  called one of its read tools. Each line holds the time, the client, counts,
+  entry IDs, the session ID and the project name; it never holds prompt text
+  or entry content, and it is never sent anywhere. The files are under
+  `logs/activity/` in your data folder, one per day, and are removed after 90
+  days. Turn it off with `ENGRAM_ACTIVITY_LOG=off`.
 - The per-caller governance layer is **off**; enable it with
   `ENGRAM_GOVERNANCE=1`. This is recommended when the same store is connected
   to multiple AI tools, automation, or remote-facing bridges; `engram status`
