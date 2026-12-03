@@ -298,6 +298,89 @@ def test_a_newer_entry_on_the_same_topic_is_named_instead(world):
 
 
 # ---------------------------------------------------------------------------
+# 2b. the hook's second cue: the project's open items, for a short prompt
+# ---------------------------------------------------------------------------
+
+COMPOST_STEP = "Turn the compost heap before it overheats"
+
+
+def _gardening_world(eng, project, *, next_actions=None):
+    if next_actions is not None:
+        eng.save_project_snapshot(project, {"title": "Sample", "current_state": {
+            "current_focus": FOCUS, "next_actions": next_actions}})
+    for n in range(4):
+        _approved(eng, project, "lesson", f"Unrelated gardening note number {n}")
+    # the title alone overlaps every other entry; the condition is distinctive
+    return _pending(eng, project, "lesson", "Gardening note", applies_when="when the compost heap overheats")
+
+
+def test_a_short_prompt_names_it_through_an_open_item_as_the_hook_does(world):
+    eng, project = world
+    new = _gardening_world(eng, project, next_actions=[COMPOST_STEP])
+
+    result = _preview(eng, "lesson", new)
+    title = _hook_item(result, "title")
+
+    assert title["prompt"] == "Gardening note"
+    assert title["listed"] is True and title["position"] == 1 and title["open_item"] == COMPOST_STEP
+    assert "open_items" not in title
+    text = "\n".join(review_preview.lines(result))
+    assert f'named (line 1), through the item in progress "{COMPOST_STEP}"' in text
+    # the summary quotes a prompt that names the entry on its own first
+    assert 'names it for a prompt like "when the compost heap overheats"' in result["summary"]
+    # what the real hook does once the entry is approved
+    eng.promote_knowledge(new)
+    named = prompt_recall.select(eng, "Gardening note", project, [])
+    assert [(item["id"], item.get("open_item")) for item in named] == [(new, COMPOST_STEP)]
+
+
+def test_without_a_matching_open_item_a_short_prompt_still_does_not_name_it(world):
+    eng, project = world
+    new = _gardening_world(eng, project, next_actions=["Renew the domain before March"])
+
+    title = _hook_item(_preview(eng, "lesson", new), "title")
+
+    assert title["listed"] is False and title["reason"] == "weak_overlap" and "open_items" not in title
+    eng.promote_knowledge(new)
+    assert prompt_recall.select(eng, "Gardening note", project, []) == []
+
+
+def test_open_items_of_an_unknown_project_folder_are_marked_not_checked(world, tmp_path):
+    eng, _project = world
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    new = _gardening_world(eng, str(elsewhere))  # no project snapshot: its folder is not known
+
+    result = _preview(eng, "lesson", new)
+    title = _hook_item(result, "title")
+
+    assert result["prompts"]["compared_with"] == "project_by_id"
+    assert title["listed"] is False and title["open_items"] == "not_checked"
+    assert "items in progress, not checked here" in "\n".join(review_preview.lines(result))
+    # a prompt that names the entry on its own carries no such mark
+    assert "open_items" not in _hook_item(result, "applies_when")
+
+
+def test_open_items_are_read_once_per_preview_and_nothing_is_written(world, monkeypatch):
+    from piia_engram import open_loops
+
+    eng, project = world
+    new = _gardening_world(eng, project, next_actions=[COMPOST_STEP])
+    calls: list[str] = []
+    original = open_loops.cue_texts
+    monkeypatch.setattr(open_loops, "cue_texts",
+                        lambda reader, folder, **kw: calls.append(folder) or original(reader, folder, **kw))
+    before = _snapshot(eng.root)
+
+    result = _preview(eng, "lesson", new)
+
+    # both sample prompts are short; the open items are read for the first only
+    assert [item["from"] for item in result["prompts"]["items"]] == ["title", "applies_when"]
+    assert calls == [project]
+    assert _snapshot(eng.root) == before
+
+
+# ---------------------------------------------------------------------------
 # 3. related entries
 # ---------------------------------------------------------------------------
 

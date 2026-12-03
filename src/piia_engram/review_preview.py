@@ -10,7 +10,11 @@ Owner's approval would leave it:
 * the prompt hook: for two or three prompts made from the entry's own words
   (its title, its ``applies_when``, the title's most distinctive words), does
   the hook name it, and if not, why (too little overlap, a newer entry on the
-  same topic named instead, better matches taking the places);
+  same topic named instead, better matches taking the places). For a prompt
+  on which the hook also matches the project's open items (a short prompt, or
+  one that picks up earlier work), those items are matched too, as the hook
+  does; where the project's folder is not known they are not, and the result
+  says so;
 * related entries: very similar ones (the measure the write-time duplicate
   check uses), a decision with the same question and another choice, the
   entry it would replace, and the decision it would be kept alongside.
@@ -381,15 +385,29 @@ def _prompts(eng, kind: str, row: dict, approved: dict, scope: dict, stored: dic
         out["reason"] = "not_eligible"
         return out
     entries = _prompt_match.Entries([(item["head"], item["body"]) for item in candidates])
-    topics = _prompt_match.SameTopic((), tokenized=entries.tokenized()[0])
+    topics = entries.same_topic()
+    open_items: list[str] | None = None  # read once, for the first prompt that needs them
     for source, text in representative_prompts(kind, row, entries, position):
         ranked, order = prompt_recall._order(text, candidates, entries=entries, topics=topics)
         chosen = prompt_recall._choose(eng, candidates, order, folder, [])
-        chosen_ids = [item["id"] for item in chosen]
         item: dict[str, Any] = {"prompt": _clean(text, PROMPT_CHARS), "from": source}
+        room = min(prompt_recall.MAX_OPEN_ITEM_ENTRIES, prompt_recall.MAX_ITEMS - len(chosen))
+        if room > 0 and prompt_recall.reads_open_items(text, folder):
+            # the hook's second cue for a short prompt: the project's open items
+            if open_items is None:
+                open_items = prompt_recall.open_item_texts(eng, folder)
+            chosen = chosen + prompt_recall._from_open_items(
+                eng, folder, candidates, entries, {c["id"] for c in chosen}, room, texts=open_items)
+        elif room > 0 and not folder and _prompt_match.wants_open_items(text):
+            # in a project the hook would match that project's open items too: not known here
+            item["open_items"] = "not_checked"
+        chosen_ids = [c["id"] for c in chosen]
         if row["id"] in chosen_ids:
             at = chosen_ids.index(row["id"])
             item.update(listed=True, position=at + 1, ahead=[_hook_ref(c) for c in chosen[:at]])
+            item.pop("open_items", None)
+            if chosen[at].get("open_item"):
+                item["open_item"] = _clean(chosen[at]["open_item"], PROMPT_CHARS)
         elif position in order:
             item.update(listed=False, reason="outranked", instead=[_hook_ref(c) for c in chosen])
         elif position in {index for index, _score in ranked}:
@@ -518,14 +536,23 @@ _FROM = {"title": ("标题", "title"), "applies_when": ("适用条件", "applies
 
 def _prompt_result(item: Mapping[str, Any]) -> str:
     if item.get("listed"):
+        through = item.get("open_item")
+        if through:
+            return t(f"会列出（第 {item.get('position')} 条，经由本项目进行中的事项“{through}”）",
+                     f"named (line {item.get('position')}), through the item in progress \"{through}\"")
         return t(f"会列出（第 {item.get('position')} 条）", f"named (line {item.get('position')})")
     reason = item.get("reason")
     if reason == "outranked":
-        return t("不会列出：更相关的已批准条目占满名额", "not named: better-matching approved entries take the places")
-    if reason == "newer_same_topic":
-        return t("不会列出：改为列出同主题较新的条目", "not named: a newer entry on the same topic is named instead")
-    return t("不会列出：重合太弱（共有的词太少，或这些词别的条目也有）",
-             "not named: the overlap is too weak (too few shared words, or words other entries have too)")
+        text = t("不会列出：更相关的已批准条目占满名额", "not named: better-matching approved entries take the places")
+    elif reason == "newer_same_topic":
+        text = t("不会列出：改为列出同主题较新的条目", "not named: a newer entry on the same topic is named instead")
+    else:
+        text = t("不会列出：重合太弱（共有的词太少，或这些词别的条目也有）",
+                 "not named: the overlap is too weak (too few shared words, or words other entries have too)")
+    if item.get("open_items") == "not_checked":
+        text += t("；在项目里，hook 还会对照该项目进行中的事项，这里未核对",
+                  "; in a project, the hook also matches that project's items in progress, not checked here")
+    return text
 
 
 def summary(result: Mapping[str, Any]) -> str:
@@ -534,10 +561,15 @@ def summary(result: Mapping[str, Any]) -> str:
         return t("影响预览不可用", "impact preview unavailable")
     parts = [t("批准后", "Once approved: ") + _brief_phrase(result.get("brief") or {})]
     prompts = (result.get("prompts") or {}).get("items") or []
-    listed = [item for item in prompts if item.get("listed")]
+    listed = sorted((item for item in prompts if item.get("listed")), key=lambda item: bool(item.get("open_item")))
     if listed:
         said = _clean(listed[0].get("prompt"), 60)
-        parts.append(t(f"提到“{said}”时会被提问 hook 列出", f"the prompt hook names it for a prompt like \"{said}\""))
+        if listed[0].get("open_item"):
+            parts.append(t(f"提到“{said}”时会经由本项目进行中的事项被提问 hook 列出",
+                           f"the prompt hook names it for a prompt like \"{said}\", through an item in progress"))
+        else:
+            parts.append(t(f"提到“{said}”时会被提问 hook 列出",
+                           f"the prompt hook names it for a prompt like \"{said}\""))
     elif prompts:
         parts.append(t("代表性提问都不会让提问 hook 列出它", "none of the sample prompts makes the prompt hook name it"))
     related = result.get("related") or {}

@@ -359,11 +359,18 @@ def _select(eng, prompt: str, project_folder: str, already_named: list[str],
     _ranked, order = _order(prompt, candidates, entries=entries)
     chosen = _choose(eng, candidates, order, project_folder, already_named)
     room = min(MAX_OPEN_ITEM_ENTRIES, MAX_ITEMS - len(chosen))
-    if (room > 0 and (project_folder or "").strip() and _prompt_match.wants_open_items(prompt)
+    if (room > 0 and reads_open_items(prompt, project_folder)
             and (deadline is None or time.monotonic() <= deadline - OPEN_ITEM_MIN_SECONDS_LEFT)):
         skip = set(already_named) | {item["id"] for item in chosen}
         chosen.extend(_from_open_items(eng, project_folder, candidates, entries, skip, room))
     return chosen
+
+
+def reads_open_items(prompt: str, project_folder: str) -> bool:
+    """Whether the project's open items are a second cue for ``prompt`` (time budget aside)."""
+    from . import _prompt_match
+
+    return bool((project_folder or "").strip()) and _prompt_match.wants_open_items(prompt)
 
 
 def _order(prompt: str, candidates: list[dict], *, entries=None, topics=None) -> tuple[list, list[int]]:
@@ -420,21 +427,28 @@ def _choose(eng, candidates: list[dict], order: list[int], project_folder: str,
     return chosen
 
 
+def open_item_texts(eng, project_folder: str) -> list[str]:
+    """The project's open items used as cues; ``[]`` when they cannot be read."""
+    from piia_engram import open_loops
+
+    try:
+        return open_loops.cue_texts(eng, project_folder)
+    except Exception as exc:
+        log_failure(HOOK, "open items unreadable (" + type(exc).__name__ + ")")
+        return []
+
+
 def _from_open_items(eng, project_folder: str, candidates: list[dict], entries,
-                     skip: set, room: int) -> list[dict]:
+                     skip: set, room: int, *, texts: list[str] | None = None) -> list[dict]:
     """Up to ``room`` lessons or decisions that match the project's open items.
 
     Each open item (focus, next steps, blockers, in that order) is matched like
     a prompt, with the same gate; the items take turns, best match first. A
-    failure to read the open items costs only these entries.
+    failure to read the open items costs only these entries. ``texts``: the
+    open items already read (the review preview matches several prompts).
     """
-    from piia_engram import open_loops
-
-    try:
-        texts = open_loops.cue_texts(eng, project_folder)
-    except Exception as exc:
-        log_failure(HOOK, "open items unreadable (" + type(exc).__name__ + ")")
-        return []
+    if texts is None:
+        texts = open_item_texts(eng, project_folder)
     orders: list[tuple[str, list[int]]] = []
     for text in texts:
         _ranked, order = _order(text, candidates, entries=entries)
