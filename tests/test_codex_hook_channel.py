@@ -164,24 +164,69 @@ def test_writing_backs_up_the_owners_file_first(home, codex_home, backups):
     assert [copy.read_bytes() for copy in copies] == [original]
 
 
-def test_duplicates_are_reduced_to_one_and_owner_hooks_stay(home, codex_home, backups):
+# Codex keeps the owner's trust per hook by its place in the file: removing an
+# entry would move every hook after it, the owner's own included, and Codex
+# would skip them until they are trusted again. Duplicates are only reported.
+
+
+def test_duplicates_are_reported_and_nothing_is_written(home, codex_home, backups):
     current = {"type": "command", "command": f"{PY} -m {SESSION}", "timeout": 15}
     older = {"type": "command", "command": f"/old/venv/bin/python -m {SESSION}"}
     own = {"type": "command", "command": "echo hello"}
-    _write(codex_home, {"hooks": {"SessionStart": [
-        {"matcher": "startup", "hooks": [dict(own), dict(older)]},
-        {"hooks": [dict(older)]},
-        {"hooks": [dict(current)]},
-    ]}})
+    prompt = {"type": "command", "command": f"{PY} -m {PROMPT}", "timeout": 5}
+    _write(codex_home, {"hooks": {
+        "SessionStart": [
+            {"matcher": "startup", "hooks": [dict(older), dict(own)]},
+            {"hooks": [dict(older)]},
+            {"hooks": [dict(current)]},
+            {"hooks": [dict(own)]},
+        ],
+        "UserPromptSubmit": [{"hooks": [dict(prompt)]}],
+    }})
+    before = _path(codex_home).read_bytes()
 
     result = _register(file_safety_root=backups)
 
-    assert result.status == "written" and result.removed == 2
+    assert result.status == "unchanged" and result.removed == 0
+    assert result.duplicates == {"SessionStart": 3}
+    assert _path(codex_home).read_bytes() == before
+    assert not (backups / "backups").exists()
+
+
+def test_with_duplicates_a_missing_hook_is_added_and_nothing_moves(home, codex_home, backups):
+    older = {"type": "command", "command": f"/old/venv/bin/python -m {SESSION}"}
+    other = {"type": "command", "command": f"/opt/venv/bin/python -m {SESSION}"}
+    own = {"type": "command", "command": "echo hello"}
+    groups = [{"hooks": [dict(older), dict(own)]}, {"hooks": [dict(other)]}, {"hooks": [dict(own)]}]
+    _write(codex_home, {"hooks": {"SessionStart": groups}})
+
+    result = _register(file_safety_root=backups)
+
+    assert result.status == "written" and result.added == ["UserPromptSubmit"]
+    assert result.removed == 0 and result.repaired == [] and result.duplicates == {"SessionStart": 2}
     data = _read(codex_home)
-    assert data["hooks"]["SessionStart"] == [
-        {"matcher": "startup", "hooks": [own]},  # the emptied group is gone
-        {"hooks": [current]},
-    ]
+    assert data["hooks"]["SessionStart"] == groups  # every entry where it was
+    assert len(_handlers(data, "UserPromptSubmit")) == 1
+
+
+def test_with_duplicates_a_hook_without_the_data_dir_is_repaired_in_place(home, codex_home, tmp_path):
+    custom = tmp_path / "store"
+    custom.mkdir()
+    first = {"type": "command", "command": f"{PY} -m {SESSION}", "timeout": 15}
+    second = {"type": "command", "command": f"/old/venv/bin/python -m {SESSION}"}
+    own = {"type": "command", "command": "echo hello"}
+    _write(codex_home, {"hooks": {"SessionStart": [
+        {"hooks": [dict(first), dict(own)]}, {"hooks": [dict(second)]}, {"hooks": [dict(own)]}]}})
+
+    result = _register(data_dir=custom, file_safety_root=custom)
+
+    assert result.repaired == ["SessionStart"] and result.removed == 0
+    assert result.duplicates == {"SessionStart": 2}
+    groups = _read(codex_home)["hooks"]["SessionStart"]
+    assert [group["hooks"][1:] for group in groups] == [[own], [], []]
+    assert groups[0]["hooks"][0]["command"] == \
+        f"{PY} -m {SESSION} --env ENGRAM_DIR={custom.resolve().as_posix()}"
+    assert groups[1:] == [{"hooks": [second]}, {"hooks": [own]}]
 
 
 def test_a_working_hook_of_another_interpreter_is_left_alone(home, codex_home, backups):
@@ -333,12 +378,26 @@ def run_doctor(home, capsys, monkeypatch):
         capsys.readouterr()
         doctor._run_functional_checks(fix=fix)
         out = capsys.readouterr().out
-        return out.split("-- Codex / Cursor Hooks --")[1].split("Search mode")[0]
+        # up to the line of the next section (its "[..] Search mode" line cut off whole)
+        return out.split("-- Codex / Cursor Hooks --")[1].split("Search mode")[0].rsplit("\n", 1)[0]
 
     return run
 
 
-def test_doctor_reports_missing_hooks_and_fix_registers_them(run_doctor, codex_home):
+#: Codex's MCP config with an Engram entry: Engram is set up for Codex.
+ENGRAM_ENTRY = '[mcp_servers.engram]\ncommand = "python"\nargs = ["-m", "piia_engram.mcp_server"]\n'
+
+
+def _configure_engram(directory: Path, extra: str = "") -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "config.toml").write_text(extra + ENGRAM_ENTRY, encoding="utf-8")
+
+
+@pytest.mark.parametrize("configured_in", ["codex_home", "home"])
+def test_doctor_reports_missing_hooks_and_fix_registers_them(run_doctor, home, codex_home, configured_in):
+    # setup writes the Engram entry to ~/.codex/config.toml; Codex reads $CODEX_HOME's
+    _configure_engram(codex_home if configured_in == "codex_home" else home / ".codex")
+
     out = run_doctor(fix=False)
     assert "[--] Codex SessionStart (resume brief) hook is not registered" in out
     assert "[--] Codex UserPromptSubmit (related memory titles) hook is not registered" in out
@@ -352,15 +411,38 @@ def test_doctor_reports_missing_hooks_and_fix_registers_them(run_doctor, codex_h
     assert "[ok] Codex SessionStart (resume brief) hook registered" in run_doctor(fix=False)
 
 
-def test_doctor_reports_duplicates_and_fix_keeps_one(run_doctor, codex_home):
+@pytest.mark.parametrize("config", ["", '[mcp_servers.other]\ncommand = "other-server"\n'])
+@pytest.mark.parametrize("fix", [False, True])
+def test_doctor_leaves_a_codex_without_engram_alone(run_doctor, codex_home, fix, config):
+    """Codex is installed, Engram was never set up for it: one line, no hook, no file."""
+    if config:
+        (codex_home / "config.toml").write_text(config, encoding="utf-8")
+    before = sorted((p.name, p.read_bytes()) for p in codex_home.iterdir())
+
+    out = run_doctor(fix=fix)
+
+    lines = [line for line in out.splitlines() if line.strip()]
+    assert len(lines) == 1 and "Codex" in lines[0] and "engram setup" in lines[0]
+    assert "[fixed]" not in out and "not registered" not in out
+    assert sorted((p.name, p.read_bytes()) for p in codex_home.iterdir()) == before
+
+
+def test_doctor_reports_duplicates_and_fix_leaves_them_in_place(run_doctor, codex_home):
     hook = {"type": "command", "command": f"{PY} -m {SESSION}", "timeout": 15}
-    _write(codex_home, {"hooks": {"SessionStart": [{"hooks": [dict(hook)]}, {"hooks": [dict(hook)]}]}})
+    own = {"type": "command", "command": "echo mine"}
+    prompt = {"type": "command", "command": f"{PY} -m {PROMPT}", "timeout": 5}
+    _write(codex_home, {"hooks": {
+        "SessionStart": [{"hooks": [dict(hook)]}, {"hooks": [dict(hook)]}, {"hooks": [dict(own)]}],
+        "UserPromptSubmit": [{"hooks": [dict(prompt)]}]}})
+    before = _path(codex_home).read_bytes()
 
     assert "[!!] Codex SessionStart (resume brief) hook registered 2 times" in run_doctor(fix=False)
-    assert len(_handlers(_read(codex_home), "SessionStart")) == 2
 
-    run_doctor(fix=True)
-    assert len(_handlers(_read(codex_home), "SessionStart")) == 1
+    fixed = run_doctor(fix=True)
+
+    assert "[!!] Codex SessionStart (resume brief) hook registered 2 times" in fixed
+    assert "[fixed]" not in fixed and str(_path(codex_home)) in fixed  # where to remove them by hand
+    assert _path(codex_home).read_bytes() == before
 
 
 def test_doctor_reports_a_hook_that_opens_another_store(run_doctor, codex_home, tmp_path, monkeypatch):
@@ -393,6 +475,7 @@ def test_doctor_follows_the_data_dir_of_codex_engram_entry(run_doctor, codex_hom
 
 @pytest.mark.parametrize("fix", [False, True])
 def test_doctor_reports_an_unusable_file_and_never_writes_it(run_doctor, codex_home, fix):
+    _configure_engram(codex_home)
     _write(codex_home, '{"hooks": ')
     before = _path(codex_home).read_bytes()
 
@@ -405,14 +488,14 @@ def test_doctor_reports_an_unusable_file_and_never_writes_it(run_doctor, codex_h
 
 
 def test_doctor_reports_hooks_switched_off_in_codex_config(run_doctor, codex_home):
-    (codex_home / "config.toml").write_text("[features]\nhooks = false\n", encoding="utf-8")
+    _configure_engram(codex_home, "[features]\nhooks = false\n")
 
     assert "[!!] Codex hooks are switched off" in run_doctor(fix=False)
 
 
 def test_doctor_reports_inline_hooks(run_doctor, codex_home):
-    (codex_home / "config.toml").write_text(
-        '[[hooks.Stop]]\n[[hooks.Stop.hooks]]\ntype = "command"\ncommand = "echo bye"\n', encoding="utf-8")
+    _configure_engram(
+        codex_home, '[[hooks.Stop]]\n[[hooks.Stop.hooks]]\ntype = "command"\ncommand = "echo bye"\n')
 
     out = run_doctor(fix=True)
 
@@ -459,6 +542,24 @@ def test_setup_without_codex_writes_no_codex_hooks(home, codex_home, tmp_path, m
     W._apply_external_configs([tool], PY, "", str(tmp_path / "chosen"))
 
     assert not _path(codex_home).exists()
+
+
+def test_setup_reports_codex_duplicates_and_leaves_them(home, codex_home, monkeypatch, capsys):
+    hook = {"type": "command", "command": f"{PY} -m {SESSION}", "timeout": 15}
+    prompt = {"type": "command", "command": f"{PY} -m {PROMPT}", "timeout": 5}
+    _write(codex_home, {"hooks": {"SessionStart": [{"hooks": [dict(hook)]}, {"hooks": [dict(hook)]}],
+                                  "UserPromptSubmit": [{"hooks": [dict(prompt)]}]}})
+    before = _path(codex_home).read_bytes()
+    tool = {"id": "codex", "name": "Codex", "config_path": codex_home / "config.toml",
+            "format": "toml", "server_key": "mcp_servers"}
+    monkeypatch.setattr(W, "_write_tool_mcp_config", lambda *args, **kwargs: None)
+    capsys.readouterr()
+
+    W._apply_external_configs([tool], PY, "", str(home / ".engram"))
+
+    out = capsys.readouterr().out
+    assert "SessionStart" in out and str(_path(codex_home)) in out
+    assert _path(codex_home).read_bytes() == before
 
 
 def test_setup_with_inline_hooks_prints_the_commands_instead(home, codex_home, tmp_path, monkeypatch, capsys):

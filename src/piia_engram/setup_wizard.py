@@ -3804,6 +3804,14 @@ def _register_client_hooks(client: str, python_path: str, data_dir: str) -> None
             "hooks.json next to it. To add Engram's by hand:"))
         for event, command in client_hooks.manual_commands(client, python_path, data_dir=data_dir):
             _safe_print(f"     {event}: {command}")
+    for event, count in result.duplicates.items():
+        # Codex trusts a hook by its place in the file: Engram reports, the owner removes
+        _safe_print(_t(
+            f"  ⚠️  {result.path} 里 Engram 的 {event} hook 注册了 {count} 次。Engram 不删除"
+            "（删掉一条会让后面的 hook 需要在 Codex 里重新信任），请自己删掉多余的 Engram 条目。",
+            f"  ⚠️  Engram's {event} hook is registered {count} times in {result.path}. Engram does "
+            "not remove any (Codex would then skip the hooks after it until you trust them again); "
+            "remove the extra Engram entries yourself."))
 
 
 def run_setup(advanced: bool = False, apply_external_config: bool = False) -> None:

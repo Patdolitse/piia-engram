@@ -224,12 +224,21 @@ def run_doctor(home, capsys, monkeypatch):
         capsys.readouterr()
         doctor._run_functional_checks(fix=fix)
         out = capsys.readouterr().out
-        return out.split("-- Codex / Cursor Hooks --")[1].split("Search mode")[0]
+        # up to the line of the next section (its "[..] Search mode" line cut off whole)
+        return out.split("-- Codex / Cursor Hooks --")[1].split("Search mode")[0].rsplit("\n", 1)[0]
 
     return run
 
 
+def _configure_engram(home: Path) -> None:
+    """Cursor's MCP config has an Engram entry: Engram is set up for Cursor."""
+    (home / ".cursor" / "mcp.json").write_text(json.dumps({"mcpServers": {"engram": {
+        "command": PY, "args": ["-m", "piia_engram.mcp_server"]}}}), encoding="utf-8")
+
+
 def test_doctor_reports_a_missing_hook_and_fix_registers_it(run_doctor, home):
+    _configure_engram(home)
+
     out = run_doctor(fix=False)
     assert "[--] Cursor sessionStart (resume brief) hook is not registered" in out
     assert not _path(home).exists()
@@ -238,6 +247,23 @@ def test_doctor_reports_a_missing_hook_and_fix_registers_it(run_doctor, home):
     assert "[fixed]" in run_doctor(fix=True)
     assert len(_read(home)["hooks"]["sessionStart"]) == 1
     assert "[ok] Cursor sessionStart (resume brief) hook registered" in run_doctor(fix=False)
+
+
+@pytest.mark.parametrize("own_hooks", [False, True])
+@pytest.mark.parametrize("fix", [False, True])
+def test_doctor_leaves_a_cursor_without_engram_alone(run_doctor, home, fix, own_hooks):
+    """Cursor is installed, Engram was never set up for it: one line, no hook, no file."""
+    if own_hooks:
+        _write(home, {"version": 1, "hooks": {"sessionStart": [{"command": "echo mine"}]}})
+    before = _path(home).read_bytes() if own_hooks else None
+
+    out = run_doctor(fix=fix)
+
+    lines = [line for line in out.splitlines() if line.strip()]
+    assert len(lines) == 1 and "Cursor" in lines[0] and "engram setup" in lines[0]
+    assert "[fixed]" not in out and "not registered" not in out
+    assert (_path(home).read_bytes() if _path(home).exists() else None) == before
+    assert not list((home / ".cursor").glob("hooks.json.*"))  # no temporary or backup copy either
 
 
 def test_doctor_reports_duplicates_and_fix_keeps_one(run_doctor, home):
@@ -261,6 +287,7 @@ def test_doctor_reports_a_windows_hook_powershell_cannot_start(run_doctor, home,
 
 @pytest.mark.parametrize("fix", [False, True])
 def test_doctor_reports_an_unusable_file_and_never_writes_it(run_doctor, home, fix):
+    _configure_engram(home)
     _write(home, '{"version": 3, "hooks": {}}')
     before = _path(home).read_bytes()
 

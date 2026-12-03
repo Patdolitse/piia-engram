@@ -355,14 +355,36 @@ def _hook_store_root(run_root: Path) -> Path:
     return entry_root
 
 
+def _clients_with_engram() -> set[str]:
+    """Codex / Cursor clients Engram is set up for: an Engram MCP entry in their config.
+
+    As ``_detect_installed_tools`` judges it, or in the config the client reads
+    next to its hooks file (Codex: ``config.toml`` in ``$CODEX_HOME``).
+    """
+    from . import client_hooks as CH
+
+    try:
+        detected = {
+            tool.get("tool_id") for tool in _detect_installed_tools() if tool.get("status") == "configured"
+        }
+    except Exception:
+        detected = set()
+    return {client for client in CH.CLIENTS if client in detected or CH.engram_configured(client)}
+
+
 def _print_client_hook_checks(run_root: Path, fix: bool) -> None:
     """Codex and Cursor: Engram's memory hooks registered once, startable, naming the store.
 
-    Only clients whose directory exists are looked at. The store a client's
-    hooks have to open is the ``ENGRAM_DIR`` of that client's Engram MCP entry,
-    else ``run_root``. A hooks file that cannot be used is reported and never
-    written; ``--fix`` registers, deduplicates and repairs through the same
-    code as ``engram setup``.
+    Only clients whose directory exists are looked at, and of those only the
+    ones Engram is set up for (:func:`_clients_with_engram`) or whose hooks file
+    already holds an Engram hook; for any other a single line points to
+    ``engram setup`` and nothing is written. The store a client's hooks have to
+    open is the ``ENGRAM_DIR`` of that client's Engram MCP entry, else
+    ``run_root``. A hooks file that cannot be used is reported and never
+    written; ``--fix`` registers and repairs through the same code as
+    ``engram setup``. A hook registered more than once is reduced to one in
+    Cursor; in Codex it is reported and left in place (Codex trusts a hook by
+    its place in the file).
     """
     from . import client_hooks as CH
 
@@ -372,9 +394,16 @@ def _print_client_hook_checks(run_root: Path, fix: bool) -> None:
     if not present:
         print("    [info] No Codex or Cursor directory found; nothing to check")
         return
+    with_engram = _clients_with_engram()
     python_path: str | None = None
     for client in present:
         name = CH.CLIENT_NAMES[client]
+        if client not in with_engram and not CH.has_engram_hooks(client):
+            print(
+                f"    [info] {name}: Engram is not set up for {name}, so its hooks were not checked; "
+                f"run 'engram setup' to add Engram and its hooks to {name}"
+            )
+            continue
         root = Path(CH.entry_data_dir(client) or run_root)
         state = CH.check(client, data_dir=root)
         if state.inline:
@@ -399,6 +428,7 @@ def _print_client_hook_checks(run_root: Path, fix: bool) -> None:
                 "no Engram hook runs"
             )
         needs_fix = False
+        duplicates_left = False
         for row in state.hooks:
             label = f"{name} {row.spec.label}"
             if not row.count:
@@ -417,7 +447,16 @@ def _print_client_hook_checks(run_root: Path, fix: bool) -> None:
                 print(f"    [ok] {label} hook registered")
             if row.count > 1:
                 print(f"    [!!] {label} hook registered {row.count} times")
-                needs_fix = True
+                if client == CH.CODEX:
+                    duplicates_left = True  # removing one would move the hooks after it
+                else:
+                    needs_fix = True
+        if duplicates_left:
+            W._safe_print(
+                "           Engram does not remove them: Codex would then skip the hooks after them "
+                f"until you trust those again. Remove the extra Engram entries from {state.path} "
+                "yourself."
+            )
         if client == CH.CODEX and any(row.count for row in state.hooks) and not (needs_fix and fix):
             print(
                 "    [info] Codex runs a new or changed hook only after you trust it "

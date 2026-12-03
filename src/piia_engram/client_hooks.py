@@ -14,7 +14,12 @@ so Cursor gets no per-prompt hook.
 The rules are those of Claude Code's ``settings.json`` registration:
 
 * hooks of the owner are never changed, reordered or removed;
-* an Engram hook registered more than once is reduced to one;
+* an Engram hook registered more than once is reduced to one in Cursor; in
+  Codex it is only reported (``Registration.duplicates``) and every entry
+  stays where it is: Codex keeps the owner's trust in a hook by the hook's
+  place in the file, so removing one entry would move the hooks after it, the
+  owner's own included, and Codex would skip them until they are trusted
+  again. When an entry already has the current command, nothing is written;
 * an Engram hook that would open another store than the chosen one gets the
   data directory (``--env ENGRAM_DIR=...``), and one its client cannot start
   is rewritten; an Engram hook that works is left exactly as it is (Codex asks
@@ -246,8 +251,13 @@ def codex_hooks_disabled(config: dict) -> bool:
     return value is False
 
 
-def entry_data_dir(client: str) -> str | None:
-    """``ENGRAM_DIR`` of the client's Engram MCP entry, when it sets one."""
+def _engram_entry(client: str) -> dict | None:
+    """The Engram MCP entry in the config the client reads next to its hooks, or None.
+
+    Codex: ``config.toml`` in its home directory (``$CODEX_HOME``, else
+    ``~/.codex``); Cursor: ``~/.cursor/mcp.json``. ``{}`` for an entry that is
+    not a table; None when there is none or the config cannot be read.
+    """
     from . import setup_wizard as W
     from .claude_code_mcp import engram_entry_name
 
@@ -261,12 +271,34 @@ def entry_data_dir(client: str) -> str | None:
         if not isinstance(servers, dict):
             return None
         name = engram_entry_name(servers)
-        entry = servers.get(name) if name else None
-        env = entry.get("env") if isinstance(entry, dict) else None
-        value = env.get("ENGRAM_DIR") if isinstance(env, dict) else None
-        return value.strip() if isinstance(value, str) and value.strip() else None
+        if not name:
+            return None
+        entry = servers.get(name)
+        return entry if isinstance(entry, dict) else {}
     except Exception:
         return None
+
+
+def engram_configured(client: str) -> bool:
+    """Whether the client's own MCP config (see :func:`_engram_entry`) has an Engram entry."""
+    return _engram_entry(client) is not None
+
+
+def has_engram_hooks(client: str) -> bool:
+    """Whether the client's ``hooks.json`` already holds an Engram hook. False when it cannot be read."""
+    try:
+        data = load(client)
+    except Exception:  # UnusableHooksFile included
+        return False
+    return any(_matches(client, data, spec) for spec in SPECS[client])
+
+
+def entry_data_dir(client: str) -> str | None:
+    """``ENGRAM_DIR`` of the client's Engram MCP entry, when it sets one."""
+    entry = _engram_entry(client)
+    env = entry.get("env") if isinstance(entry, dict) else None
+    value = env.get("ENGRAM_DIR") if isinstance(env, dict) else None
+    return value.strip() if isinstance(value, str) and value.strip() else None
 
 
 @dataclass
@@ -280,6 +312,9 @@ class Registration:
     added: list[str] = field(default_factory=list)
     repaired: list[str] = field(default_factory=list)
     removed: int = 0
+    #: Codex: event -> how many Engram entries it has, for an event registered
+    #: more than once. They are left where they are (see the module docstring).
+    duplicates: dict[str, int] = field(default_factory=dict)
 
 
 def register(
@@ -291,8 +326,10 @@ def register(
     authorized_external_write: bool = False,
     windows: bool | None = None,
 ) -> Registration:
-    """Register, deduplicate and repair Engram's hooks of ``client``; one write at most.
+    """Register and repair Engram's hooks of ``client``; one write at most.
 
+    A hook registered more than once is reduced to one in Cursor and only
+    reported in Codex (``duplicates``; no entry is removed or moved there).
     ``data_dir`` is the store the hooks have to open (``setup_wizard._hook_data_dir``
     decides whether it has to be named). ``file_safety_root`` receives the
     backup of an existing file. ``windows`` overrides the platform (tests).
@@ -324,10 +361,15 @@ def register(
             result.added.append(spec.event)
             continue
         kept = next((hook for _, hook in matches if hook.get("command") == command), matches[0][1])
-        for holder, hook in matches:
-            if hook is not kept:
-                _remove(client, data, spec.event, holder, hook)
-                result.removed += 1
+        if client == CODEX:
+            # trust follows the place in the file: report, never remove or move
+            if len(matches) > 1:
+                result.duplicates[spec.event] = len(matches)
+        else:
+            for holder, hook in matches:
+                if hook is not kept:
+                    _remove(client, data, spec.event, holder, hook)
+                    result.removed += 1
         if W._hook_lacks_data_dir(kept, data_env) or _cannot_start(client, kept, windows):
             kept["command"] = command
             result.repaired.append(spec.event)
