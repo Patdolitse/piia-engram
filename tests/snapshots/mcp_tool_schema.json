@@ -95,6 +95,13 @@
           "required": false,
           "default": null,
           "kind": "positional_or_keyword"
+        },
+        {
+          "name": "applies_when",
+          "annotation": "str",
+          "required": false,
+          "default": "",
+          "kind": "positional_or_keyword"
         }
       ],
       "returns": "str"
@@ -190,6 +197,13 @@
           "annotation": "int | None",
           "required": false,
           "default": null,
+          "kind": "positional_or_keyword"
+        },
+        {
+          "name": "applies_when",
+          "annotation": "str",
+          "required": false,
+          "default": "",
           "kind": "positional_or_keyword"
         }
       ],
