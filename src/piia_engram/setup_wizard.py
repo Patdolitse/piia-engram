@@ -3754,6 +3754,15 @@ def _apply_external_configs(
         if up_result:
             print(_t("  🔗 已注册 UserPromptSubmit 相关记忆标题 Hook",
                      "  🔗 Registered UserPromptSubmit related-memory-titles hook"))
+        # Optional status line: offered only where Claude Code has none; a
+        # status line of the owner's is never replaced. Asked only once
+        # Claude Code has Engram registered, like the other questions here.
+        from . import statusline_setup
+
+        statusline_setup.offer_during_setup(
+            python_path, selected_data_dir,
+            interactive=interactive and (claude_reg is None or claude_reg.registered),
+        )
 
     # Codex and Cursor: the resume brief at session start (and, in Codex, the
     # titles of related approved memories on each prompt) through their own
@@ -4503,6 +4512,11 @@ def main() -> None:
         from piia_engram.hooks.spool import run_cli
 
         sys.exit(run_cli(args[1:]))
+    if args and args[0] == "statusline":
+        # Claude Code runs this after every update: no notices, no pings.
+        from piia_engram.statusline import main as statusline_main
+
+        sys.exit(statusline_main(args[1:]))
     # Non-intrusive update reminder (stderr only, opt-out, 24h-cached, fail-silent).
     # Skipped for _QUIET_COMMANDS. Not reached by the MCP entry.
     quiet = _skips_startup_effects(args)
@@ -4757,6 +4771,7 @@ def main() -> None:
             "  engram dock-list        Zero-write list of all active lessons/decisions for a desktop client (--limit/--json)\n"
             "  engram dock-set-lang    Set the owner's language in profile.json (--lang zh|en/--json)\n"
             "  engram dock-get-lang    Zero-write read of the owner's language for a desktop client (--json)\n"
+            "  engram statusline       Engram line for the Claude Code status line (--segment/--install/--remove)\n"
             "  engram portrait         Lean user portrait snapshot + growth since last (--list/--no-save/--json)\n"
             "  engram weekly           Past-7-days recap: counts, top domains, growth, 1 resurfaced memory (--json)\n"
             "  engram lifecycle        Metadata-only decay/archive proposal (never deletes)\n"

@@ -226,6 +226,71 @@ Each delivery is also noted in the local activity record described in the
 `ENGRAM_ACTIVITY_LOG=off` turns that record off; the two switches are
 independent.
 
+### Status line
+
+Engram can show itself in Claude Code's status line, the row at the bottom of
+the window:
+
+```text
+◆ Engram · 3 hints this session · 5 to review
+```
+
+- `◆ Engram` is always there while the status line is installed.
+- `hints this session` counts how often Engram delivered memory to the current
+  session: the resume brief at session start and each prompt that got related
+  memory titles. It appears once there is at least one.
+- `to review` is the number of proposals waiting for your decision in
+  `engram review`. It appears when there is at least one, in a second colour.
+
+The text follows your Engram language (`engram dock-set-lang`). The line is
+shown to you only; it is not added to the model's context. The command reads
+the local activity record and the local store, writes nothing and makes no
+network request. If the activity record is switched off
+(`ENGRAM_ACTIVITY_LOG=off`), the hint count stays empty.
+
+**Install.** When `engram setup` configures Claude Code and no status line is
+set yet, it asks whether to add Engram's (the default answer is yes). A setup
+run without questions (`--apply-external-config`, `--non-interactive`) does not
+add it; run this instead, at any time:
+
+```bash
+engram statusline --install
+```
+
+It writes the `statusLine` entry of Claude Code's user `settings.json`, after
+backing the file up, and leaves every other setting as it is. `engram doctor`
+reports whether the status line is installed; it never installs it, and
+`engram doctor --fix` only rewrites Engram's own command when that command can
+no longer start (for example after Python moved).
+
+**You already have a status line.** Claude Code has one status line command,
+and Engram never replaces yours. To show Engram inside it, print the output of
+`engram statusline --segment` from your own script and pass the session JSON
+your script received on to it:
+
+```bash
+#!/bin/bash
+input=$(cat)
+engram_part=$(echo "$input" | engram statusline --segment)
+echo "$(basename "$PWD") | $engram_part"
+```
+
+`--segment` prints the same single piece of text on one line. `engram setup`
+and `engram statusline --install` print a longer form of the same command that
+starts faster on your machine; prefer that one in a script, because Claude Code
+cancels a status line command that is still running when the next update
+arrives. Without the session JSON the hint count is left out.
+
+**Turn it off or remove it.**
+
+- `ENGRAM_PRESENCE=off` (also `0`, `false`, `no`) in the environment Claude
+  Code passes to its commands, for example in the `env` block of
+  `settings.json`: the command prints an empty line.
+- `NO_COLOR=1` keeps the text and drops the colours.
+- `engram statusline --remove` takes Engram's entry out of `settings.json`
+  again. It removes only the entry Engram wrote; a status line of your own,
+  with or without the Engram segment, is never changed.
+
 ### Tools kept loaded
 
 Claude Code can defer MCP tools until the model searches for them. Engram asks

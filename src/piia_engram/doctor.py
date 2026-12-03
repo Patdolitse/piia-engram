@@ -1966,6 +1966,18 @@ def _run_functional_checks(*, fix: bool = False, days: int | None = None) -> int
                 f"{removed} duplicate registration(s) removed: {result}"
             )
 
+    # The optional status line: reported, and Engram's own command repaired
+    # under --fix; never installed from here.
+    if not settings_unusable:
+        try:
+            from . import statusline_setup
+
+            statusline_setup.doctor_section(
+                fix=fix, data_dir=hook_root, file_safety_root=eng.root,
+            )
+        except Exception as exc:
+            W._safe_print(f"    [--] Status line check skipped: {type(exc).__name__}")
+
     # A registered SessionStart hook answers the host with exit 0 even when its
     # read timed out, so "registered" above does not mean the brief arrived.
     _print_resume_budget_check(eng.root)
