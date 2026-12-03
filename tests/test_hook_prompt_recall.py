@@ -604,7 +604,7 @@ def test_budget_override_is_clamped_below_the_host_timeout(monkeypatch, raw, exp
         monkeypatch.setenv(prompt_recall.BUDGET_ENV, raw)
 
     assert prompt_recall.budget_seconds() == expected
-    assert prompt_recall.BUDGET_SECONDS < 1.0 < prompt_recall.HOOK_TIMEOUT_SECONDS
+    assert prompt_recall.BUDGET_SECONDS <= 1.5 < prompt_recall.HOOK_TIMEOUT_SECONDS - prompt_recall.HOST_MARGIN_SECONDS
 
 
 # ---------------------------------------------------------------------------

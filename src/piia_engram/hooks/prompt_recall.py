@@ -43,7 +43,7 @@ HOOK = "prompt_recall"
 SWITCH_ENV = "ENGRAM_PROMPT_HOOK"
 _OFF_VALUES = frozenset({"0", "off", "false", "no", "disabled"})
 #: Seconds the read may take once the hook module runs (float override below).
-BUDGET_SECONDS = 0.8
+BUDGET_SECONDS = 1.5
 BUDGET_ENV = "ENGRAM_PROMPT_HOOK_BUDGET_S"
 MIN_BUDGET_SECONDS = 0.1
 #: Host timeout the hook is registered with, and the margin kept below it.
@@ -281,6 +281,15 @@ def _playbook_confirmed(eng, playbook_id: str, project_folder: str, index) -> bo
 
 def select(eng, prompt: str, project_folder: str, already_named: list[str]) -> list[dict]:
     """At most ``MAX_ITEMS`` entries to name for ``prompt``, best match first."""
+    from piia_engram.storage import project_identity_memo
+
+    # Each project folder's identity is resolved once for the whole read (as
+    # the resume brief does), not once per stored row.
+    with project_identity_memo():
+        return _select(eng, prompt, project_folder, already_named)
+
+
+def _select(eng, prompt: str, project_folder: str, already_named: list[str]) -> list[dict]:
     from . import _prompt_match
 
     candidates = _candidates(eng, project_folder)

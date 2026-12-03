@@ -151,3 +151,23 @@ def test_the_brief_is_the_same_with_and_without_the_per_read_memo(tmp_path, monk
     assert with_memo["markdown"] == without_memo["markdown"]
     assert with_memo["sections_included"] == without_memo["sections_included"]
     assert "Other project" not in with_memo["markdown"]
+
+
+@pytest.mark.parametrize("path_keyed", [False, True])
+def test_prompt_hook_identity_resolutions_do_not_grow_with_the_store(tmp_path, monkeypatch, path_keyed):
+    """The per-prompt hook reads with the same once-per-read project identity."""
+    from piia_engram.hooks import prompt_recall
+
+    prompt = "Fix the webhook retry in module 42 before the release"
+    counts = {}
+    for size in SIZES:
+        reader, project = _store(tmp_path, size, path_keyed=path_keyed)
+        prompt_recall.select(reader, prompt, project, [])  # warm any lazy state
+        calls = _count_resolutions(monkeypatch)
+        prompt_recall.select(reader, prompt, project, [])
+        monkeypatch.undo()
+        counts[size] = len(calls)
+
+    assert counts[SIZES[1]] == counts[SIZES[0]], counts
+    assert counts[SIZES[1]] <= 12, counts
+    assert storage._PROJECT_IDENTITY_MEMO.get() is None
