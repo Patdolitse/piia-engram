@@ -355,6 +355,109 @@ def _hook_store_root(run_root: Path) -> Path:
     return entry_root
 
 
+def _print_client_hook_checks(run_root: Path, fix: bool) -> None:
+    """Codex and Cursor: Engram's memory hooks registered once, startable, naming the store.
+
+    Only clients whose directory exists are looked at. The store a client's
+    hooks have to open is the ``ENGRAM_DIR`` of that client's Engram MCP entry,
+    else ``run_root``. A hooks file that cannot be used is reported and never
+    written; ``--fix`` registers, deduplicates and repairs through the same
+    code as ``engram setup``.
+    """
+    from . import client_hooks as CH
+
+    print()
+    W._safe_print("  -- Codex / Cursor Hooks --\n")
+    present = [client for client in CH.CLIENTS if CH.client_present(client)]
+    if not present:
+        print("    [info] No Codex or Cursor directory found; nothing to check")
+        return
+    python_path: str | None = None
+    for client in present:
+        name = CH.CLIENT_NAMES[client]
+        root = Path(CH.entry_data_dir(client) or run_root)
+        state = CH.check(client, data_dir=root)
+        if state.inline:
+            W._safe_print(
+                f"    [--] {name}: {state.path.parent / 'config.toml'} declares hooks itself; "
+                "Engram adds no hooks.json next to it"
+            )
+            print("           Run 'engram setup' to see the Engram hook commands to add there by hand.")
+            continue
+        if state.unusable:
+            W._safe_print(
+                f"    [!!] {name} hooks file cannot be used: {state.path} ({state.unusable})"
+            )
+            print(
+                "           Engram hooks in it were not checked and the file was not changed.\n"
+                "           Correct the file by hand, then run 'engram doctor --fix'."
+            )
+            continue
+        if state.disabled:
+            print(
+                f"    [!!] {name} hooks are switched off in config.toml ([features] hooks = false); "
+                "no Engram hook runs"
+            )
+        needs_fix = False
+        for row in state.hooks:
+            label = f"{name} {row.spec.label}"
+            if not row.count:
+                print(f"    [--] {label} hook is not registered")
+                needs_fix = True
+            elif row.cannot_start:
+                print(f"    [!!] {label} hook cannot start under PowerShell (quoted program path)")
+                needs_fix = True
+            elif row.lacks_data_dir:
+                print(
+                    f"    [!!] {label} hook does not name the data directory; unless ENGRAM_DIR "
+                    f"is set for {name} itself it uses the default one"
+                )
+                needs_fix = True
+            else:
+                print(f"    [ok] {label} hook registered")
+            if row.count > 1:
+                print(f"    [!!] {label} hook registered {row.count} times")
+                needs_fix = True
+        if client == CH.CODEX and any(row.count for row in state.hooks) and not (needs_fix and fix):
+            print(
+                "    [info] Codex runs a new or changed hook only after you trust it "
+                "(open /hooks in Codex)"
+            )
+        if not needs_fix:
+            continue
+        if not fix:
+            print(
+                f"           Run 'engram doctor --fix' or 'engram setup' to register or repair "
+                f"the {name} hooks."
+            )
+            continue
+        if python_path is None:
+            python_path = W._find_python() or ""
+        if not python_path:
+            W._safe_print("    [info] Cannot fix: Python not found")
+            continue
+        result = CH.register(
+            client, python_path, data_dir=root, file_safety_root=run_root,
+            authorized_external_write=True,
+        )
+        if result.status != "written":
+            W._safe_print(f"    [info] {name} hooks not changed ({result.reason or result.status})")
+            continue
+        for event in result.added:
+            W._safe_print(f"    [fixed] {name} {event} hook registered: {result.path}")
+        for event in result.repaired:
+            W._safe_print(f"    [fixed] {name} {event} hook rewritten in place: {result.path}")
+        if result.removed:
+            W._safe_print(
+                f"    [fixed] {name} hooks: {result.removed} duplicate registration(s) removed"
+            )
+        if client == CH.CODEX:
+            print(
+                "    [info] Open /hooks in Codex and trust the Engram entries; "
+                "until then Codex skips them"
+            )
+
+
 def _engram_hooks_removed(
     settings_path: Path,
     event: str,
@@ -1869,6 +1972,13 @@ def _run_functional_checks(*, fix: bool = False, days: int | None = None) -> int
     except Exception as exc:
         print(f"    [!!] Encoding health check failed: {exc}")
         problems += 1
+
+    # Codex and Cursor get the resume brief (and Codex the per-prompt titles)
+    # through their own hooks files.
+    try:
+        _print_client_hook_checks(Path(eng.root), fix)
+    except Exception as exc:
+        W._safe_print(f"    [--] Codex / Cursor hook check skipped ({type(exc).__name__})")
 
     # ── Search mode (informational; never affects exit code) ──────────────
     try:

@@ -3755,7 +3755,55 @@ def _apply_external_configs(
             print(_t("  🔗 已注册 UserPromptSubmit 相关记忆标题 Hook",
                      "  🔗 Registered UserPromptSubmit related-memory-titles hook"))
 
+    # Codex and Cursor: the resume brief at session start (and, in Codex, the
+    # titles of related approved memories on each prompt) through their own
+    # hooks files.
+    for client in ("codex", "cursor"):
+        if client in configured_tool_ids:
+            _register_client_hooks(client, python_path, selected_data_dir)
+
     return success, failed, manual
+
+
+def _register_client_hooks(client: str, python_path: str, data_dir: str) -> None:
+    """Register Engram's Codex or Cursor hooks and say what happened.
+
+    A hooks file Engram cannot read is left exactly as it is; so is Codex's
+    when its ``config.toml`` declares hooks itself (the commands to add are
+    printed instead).
+    """
+    from . import client_hooks
+
+    name = client_hooks.CLIENT_NAMES[client]
+    try:
+        result = client_hooks.register(
+            client, python_path, data_dir=data_dir, file_safety_root=data_dir,
+            authorized_external_write=True,
+        )
+    except Exception as exc:
+        _safe_print(_t(f"  ⚠️  {name} 的记忆注入 Hook 未注册（{type(exc).__name__}）",
+                       f"  ⚠️  {name} memory hooks not registered ({type(exc).__name__})"))
+        return
+    if result.status == "written":
+        _safe_print(_t(f"  🔗 已注册 {name} 记忆注入 Hook：{result.path}",
+                       f"  🔗 Registered {name} memory hooks: {result.path}"))
+        if client == client_hooks.CODEX:
+            _safe_print(_t("     Codex 只运行信任过的 hook：在 Codex 里打开 /hooks，信任 Engram 的条目后生效。",
+                           "     Codex runs a new or changed hook only after you trust it: "
+                           "open /hooks in Codex and trust the Engram entries."))
+    elif result.status == "unusable":
+        _safe_print(_t(
+            f"  ⚠️  未改动 {result.path}（{result.reason}）。改好这个文件后运行 'engram doctor --fix'。",
+            f"  ⚠️  Left {result.path} unchanged ({result.reason}). "
+            "Correct the file, then run 'engram doctor --fix'."))
+    elif result.status == "inline":
+        _safe_print(_t(
+            f"  ⚠️  {result.path.parent / 'config.toml'} 自己声明了 hook，Engram 没有在旁边新建 hooks.json。"
+            "需要的话请手动加入：",
+            f"  ⚠️  {result.path.parent / 'config.toml'} declares hooks itself, so Engram did not add "
+            "hooks.json next to it. To add Engram's by hand:"))
+        for event, command in client_hooks.manual_commands(client, python_path, data_dir=data_dir):
+            _safe_print(f"     {event}: {command}")
 
 
 def run_setup(advanced: bool = False, apply_external_config: bool = False) -> None:

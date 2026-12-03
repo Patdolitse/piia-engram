@@ -26,6 +26,20 @@ python -m piia_engram.mcp_server
 Leave `ENGRAM_TOOLS` unset for first value. Enable `ENGRAM_TOOLS=all` only when
 you need advanced management surfaces.
 
+## Memory hook
+
+`engram setup` (and `engram doctor --fix`) also adds a `sessionStart` hook to
+`~/.cursor/hooks.json`: each new conversation starts with the same resume brief
+Claude Code gets. Cursor's prompt hook cannot add context for the agent, so
+Cursor gets no per-prompt memory titles.
+
+Your own hooks in the file stay as they are, and the file is backed up before
+it changes. If `hooks.json` cannot be parsed or is not in the format Cursor
+documents, Engram leaves it untouched and `engram doctor` says why. To turn the
+hook off, set `ENGRAM_CURSOR_HOOKS=off` in the environment Cursor starts from.
+`engram doctor` reports a missing, duplicated or misdirected Engram hook, and
+`engram doctor --fix` repairs it.
+
 ## Smoke test
 
 1. Restart Cursor.

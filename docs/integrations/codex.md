@@ -28,6 +28,27 @@ python -m piia_engram.mcp_server
 Keep the default core surface for daily use. `ENGRAM_TOOLS=all` is for advanced
 review, import/export, local tool registry, and governance workflows.
 
+## Memory hooks
+
+`engram setup` (and `engram doctor --fix`) also adds two hooks to Codex's
+`hooks.json` (in `$CODEX_HOME`, otherwise `~/.codex`):
+
+- when a session starts, the same resume brief Claude Code gets;
+- when you send a prompt, the titles of a few approved memories that match it,
+  or nothing when none does (the same lines Claude Code gets).
+
+Codex runs a new or changed hook only after you trust it: open `/hooks` in
+Codex once and trust the two Engram entries. Your own hooks in the file stay as
+they are, and the file is backed up before it changes. If `hooks.json` cannot
+be parsed, Engram leaves it untouched and `engram doctor` says why. If
+`config.toml` in the same directory declares hooks itself, Engram does not add
+a `hooks.json` next to it; `engram setup` prints the commands to add there.
+
+To turn both hooks off, set `ENGRAM_CODEX_HOOKS=off` in the environment Codex
+starts from. `ENGRAM_PROMPT_HOOK=off` turns off the per-prompt titles in every
+client. `engram doctor` reports a missing, duplicated or misdirected Engram
+hook, and `engram doctor --fix` repairs it.
+
 ## Smoke test
 
 1. Restart Codex.

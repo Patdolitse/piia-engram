@@ -160,6 +160,9 @@ def _isolate_engram_store(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     isolated_home.mkdir(exist_ok=True)
     monkeypatch.setenv("HOME", str(isolated_home))
     monkeypatch.setenv("USERPROFILE", str(isolated_home))
+    # Codex keeps its hooks.json in CODEX_HOME when that is set: without it the
+    # Codex directory is the isolated home's, like every other client's.
+    monkeypatch.delenv("CODEX_HOME", raising=False)
     # Claude Code: never the real config dir, and never the real `claude`
     # command (it would edit the real ~/.claude.json). Tests that exercise the
     # command replace these seams with a recorder or a fake executable.

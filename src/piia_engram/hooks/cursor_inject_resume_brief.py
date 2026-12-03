@@ -1,4 +1,10 @@
-"""Cursor sessionStart: read-only resume injection with a fixed application deadline. Failure or timeout returns the compatible continue response."""
+"""Cursor sessionStart: read-only resume injection with a fixed application deadline. Failure or timeout returns the compatible continue response.
+
+The brief goes in ``additional_context``, the field Cursor adds to the
+conversation's initial context. ``ENGRAM_CURSOR_HOOKS=off`` in Cursor's
+environment answers the continue response before the input is read or the
+store opened; ``engram setup`` / ``engram doctor --fix`` register the hook.
+"""
 
 from __future__ import annotations
 
@@ -7,6 +13,7 @@ import os
 import sys
 
 from . import _cursor_payload as payload
+from ._client_switch import CURSOR_SWITCH_ENV, switched_off
 from ._log import log_failure
 
 _ACTIVE_ENV = "ENGRAM_CURSOR_INJECT_ACTIVE"
@@ -19,7 +26,7 @@ def _passthrough() -> int:
 
 
 def main() -> int:
-    if os.environ.get(_ACTIVE_ENV) == "1":
+    if os.environ.get(_ACTIVE_ENV) == "1" or switched_off(CURSOR_SWITCH_ENV):
         return _passthrough()
     os.environ[_ACTIVE_ENV] = "1"
     try:

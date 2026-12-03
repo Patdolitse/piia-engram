@@ -31,10 +31,10 @@ BUDGET_ENV = "ENGRAM_RESUME_HOOK_BUDGET_S"
 MIN_BUDGET_SECONDS = 1.0
 #: Time left for the hook to answer the host before the host timeout ends it.
 HOST_MARGIN_SECONDS = 1.0
-#: Host timeout each resume hook is registered with, in seconds. SessionStart is
-#: registered with timeout 15 (``_inject_claude_code_sessionstart_hook``). Engram
-#: registers no Cursor hook and Cursor documents only a "platform default" for a
-#: hook's ``timeout``, so the same value keeps that budget conservative.
+#: Host timeout each resume hook is registered with, in seconds. Claude Code's
+#: SessionStart is registered with timeout 15 (``_inject_claude_code_sessionstart_hook``),
+#: and so are Codex's SessionStart (which runs ``auto_inject_resume_brief``) and
+#: Cursor's sessionStart (``client_hooks.SPECS``).
 HOOK_TIMEOUT_SECONDS = {
     "auto_inject_resume_brief": 15.0,
     "cursor_inject_resume_brief": 15.0,
