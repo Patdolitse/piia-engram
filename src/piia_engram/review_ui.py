@@ -150,6 +150,32 @@ class PendingNotices:
         return new if enabled else 0
 
 
+def window_title(hints: int, pending: int, lang: str = "zh") -> str:
+    """Title shown on the window and its taskbar button: counts only."""
+    if lang == "en":
+        return f"Engram · {hints} {'hint' if hints == 1 else 'hints'} today · {pending} to review"
+    return f"Engram · 今天提示 {hints} 次 · 待审 {pending}"
+
+
+def presence_title(root: Path, pending: int, *, now=None, lang: str | None = None) -> str | None:
+    """Today's prompt hints (local date) and the pending count, read without
+    writing; ``None`` when either the record or the language cannot be read."""
+    try:
+        from . import activity_report
+
+        hints = activity_report.hints_today(root, now=now)
+        if lang is None:
+            lang = activity_report.store_language(Engram(root=Path(root), read_only=True))
+        return window_title(int(hints), int(pending), lang)
+    except Exception:
+        return None
+
+
+def title_for(root: Path, pending: int, *, now=None, lang: str | None = None) -> str:
+    """The presence title, or the plain pending title when it is unavailable."""
+    return presence_title(root, pending, now=now, lang=lang) or f"Engram — {pending} 条待审 / pending"
+
+
 class ReviewWindow:
     """Native, persistent local window; opening/refreshing/closing never applies.
 
@@ -218,7 +244,7 @@ class ReviewWindow:
             self.queue.insert("end", f"[{card.kind}] {card.title}")
         active = self.displayed and any(c.fingerprint == self.displayed.fingerprint for c in cards)
         self._buttons(bool(active))
-        self.root.title(f"Engram — {len(cards)} 条待审 / pending")
+        self.root.title(title_for(self.controller.root, len(cards)))
         if self.displayed is not None and not active:
             self.status.set("条目已变化或已处理，请重新选择并查看 / Changed; select and review again.")
         if self.notices.observe(cards, enabled=self.notify.get()):

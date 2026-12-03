@@ -35,6 +35,12 @@ def render_weekly_text(recap: dict[str, Any]) -> str:
         f"+{_plural(n_p, 'playbook')} · {n_r} need review"
     ]
 
+    delivered = recap.get("activity") if isinstance(recap, dict) else None
+    if isinstance(delivered, dict) and delivered:
+        from .activity_report import render_weekly_line
+
+        lines.append(render_weekly_line(delivered))
+
     top = recap.get("top_domains") or []
     if top:
         lines.append(

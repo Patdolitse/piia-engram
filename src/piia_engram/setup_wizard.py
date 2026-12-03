@@ -4246,6 +4246,7 @@ from .cli_commands import (  # noqa: E402,F401 — re-exports
     _run_serve,
     _run_portrait,
     _run_weekly,
+    _run_activity,
     _run_telemetry_validate,
     _run_release_check,
     _run_dashboard,
@@ -4348,7 +4349,7 @@ _QUIET_COMMANDS = (
     "doctor", "capabilities", "continuity", "dock-status", "dock-resume", "dock-quality",
     "dock-governance", "dock-review-queue", "dock-quality-action", "dock-search",
     "dock-portrait", "dock-archived", "dock-list", "dock-playbooks", "dock-get-lang",
-    "dock-onboard-scan", "weekly",
+    "dock-onboard-scan", "weekly", "activity",
     "migrate-project", "preview", "status", "sessions", "anchors", "management",
     "privacy", "backup-plan", "recall", "conflicts", "lineage", "integrity", "dashboard",
     "release-check", "telemetry-validate", "grants", "audit", "verify-ledger", "stats",
@@ -4640,6 +4641,8 @@ def main() -> None:
         sys.exit(_run_portrait(args[1:]))
     elif args[0] == "weekly":
         sys.exit(_run_weekly(args[1:]))
+    elif args[0] == "activity":
+        sys.exit(_run_activity(args[1:]))
     elif args[0] == "lifecycle":
         sys.exit(_run_lifecycle(args[1:]))
     elif args[0] == "merge":
@@ -4774,6 +4777,7 @@ def main() -> None:
             "  engram statusline       Engram line for the Claude Code status line (--segment/--install/--remove)\n"
             "  engram portrait         Lean user portrait snapshot + growth since last (--list/--no-save/--json)\n"
             "  engram weekly           Past-7-days recap: counts, top domains, growth, 1 resurfaced memory (--json)\n"
+            "  engram activity         What Engram delivered lately: briefs, prompt hints, reads by the AI (--days N/--json)\n"
             "  engram lifecycle        Metadata-only decay/archive proposal (never deletes)\n"
             "  engram conflicts        决策冲突 list/resolve / decision conflicts list/resolve\n"
             "  engram lineage unlink <new-id> <old-id>  撤销错误的决策取代关系 / undo a wrong decision\n"

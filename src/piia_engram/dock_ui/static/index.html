@@ -12,6 +12,7 @@
     <nav id="nav">
       <div class="brand">Engram <span>Dock</span></div>
       <a data-view="overview" class="active">概览</a>
+      <a data-view="activity">活动 / Activity</a>
       <a data-view="memory">记忆</a>
       <a data-view="playbooks">Playbooks</a>
       <a data-view="rules">规则与权限</a>
@@ -33,6 +34,20 @@
         <p class="muted" style="margin-top:18px">你的本地 Engram 记忆库——完全在本机，不上云。</p>
         <div id="overview-cards" class="cards"></div>
         <div id="overview-status" class="status-strip muted"></div>
+      </section>
+
+      <section data-view="activity" class="view">
+        <div class="toolbar">
+          <h1>活动 / Activity</h1>
+          <select id="activity-days" title="时间范围 / Period">
+            <option value="1">1 天 / 1 day</option>
+            <option value="7" selected>7 天 / 7 days</option>
+            <option value="30">30 天 / 30 days</option>
+          </select>
+        </div>
+        <p id="activity-intro" class="muted"></p>
+        <div id="activity-cards" class="cards"></div>
+        <div id="activity-timeline" class="timeline"></div>
       </section>
 
       <section data-view="memory" class="view">

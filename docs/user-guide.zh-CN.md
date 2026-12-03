@@ -363,6 +363,11 @@ API key、OAuth token、私钥、客户 PII 或受监管数据。如果某条经
 - **让 AI 回忆：** *"我之前关于……怎么说的？"* 或 *"按我一贯的风格来。"*
 - **定期审查 staging 队列**（比如每周一次）用 `review_staging(action="list")`——尤其
   当你开了 `ENGRAM_APPROVAL=strict`；在终端里用 `engram review interactive` 逐条审核。
+- **看 Engram 做了什么**用 `engram activity`：过去 7 天的小结（收到简报的会话数、提问
+  提示次数、AI 主动读取次数，按客户端和项目分列）和最近的事件。`--days N` 换时间范围，
+  `--json` 输出数据；`engram weekly` 用一行给出同样的数字。网页 Dock 有对应的“活动”页，
+  审核窗口的标题会显示今天的提示次数和待审数，见 [review-ui.md](review-ui.md)。这些视图
+  只读取本地活动记录，只说明送达了什么，不衡量 AI 是否用上。
 - **检查健康**用 `engram doctor`（身份完整度、知识量、过期项、近重复、决策冲突、
   编码健康、健康分）。它是本地诊断——分享前先审。
 - **保持整洁：** 知识按类型衰减（偏好约 90 天、调试技巧约 15 天），每类都有

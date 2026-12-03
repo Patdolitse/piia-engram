@@ -498,6 +498,14 @@ Full data-flow detail is in [Trust model](trust.md) and
 - **Review the staging queue** periodically (e.g. weekly) with
   `review_staging(action="list")` — especially if you run `ENGRAM_APPROVAL=strict`;
   decide it in a terminal with `engram review interactive`.
+- **See what Engram did** with `engram activity`: a summary of the last 7 days
+  (sessions that received a brief, prompt hints, reads made by the AI, by client
+  and by project) and the most recent events. `--days N` changes the period,
+  `--json` prints data; `engram weekly` shows the same counts in one line. The
+  browser Dock has a matching **Activity** page, and the review window shows
+  today's hints and the pending count in its title — see
+  [review-ui.md](review-ui.md). These views only read the local activity record
+  and report deliveries, not what the AI did with them.
 - **Check health** with `engram doctor` (identity completeness, knowledge
   volume, stale items, near-duplicates, decision conflicts, encoding health,
   and a health score). It is local diagnostics — review before sharing.

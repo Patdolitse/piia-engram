@@ -42,6 +42,7 @@
     if (name === "playbooks") loadPlaybooks();  // load playbooks on first/each open
     if (name === "settings") loadSettings();    // load current language + status
     if (name === "rules") loadPermissions();    // load governance + permission profile
+    if (name === "activity") loadActivity();    // what Engram delivered lately (read-only)
   }
 
   function renderMemory() {
@@ -338,6 +339,175 @@
     }).catch(function () { el.innerHTML = ""; });
   }
 
+  // --- activity view: begin
+  // Read-only page over the local activity record: what Engram delivered, when,
+  // and to which client. Built with DOM nodes and textContent only, so nothing
+  // that comes from the data is ever parsed as markup.
+  var ACT_TEXT = {
+    zh: {
+      intro: "Engram 在这段时间送出的续接简报、提问提示，以及 AI 主动读取的次数。只统计送达；记录只在本机。",
+      sessions: "有简报的会话", hints: "提问提示", reads: "AI 主动读取", pending: "待审",
+      hintsSub: function (n) { return "涉及 " + n + " 个不同条目"; },
+      pendingSub: "运行 piia-engram-review 打开审核窗口，或在终端用 engram review。批准过的条目才会被提示。",
+      pendingUnknown: "—",
+      empty: "这段时间没有活动记录。", off: "活动记录已关闭（ENGRAM_ACTIVITY_LOG）。",
+      loading: "正在加载…", failed: "读取活动记录失败。", failedNet: "读取活动记录失败（网络）。",
+      events: { brief: "续接简报", prompt_hint: "提问提示", tool_read: "AI 读取" },
+      count: function (n) { return n + " 条"; },
+      more: function (total, shown) { return "共 " + total + " 个事件，显示最近 " + shown + " 个。"; },
+      open: "点开查看这条"
+    },
+    en: {
+      intro: "Resume briefs and prompt hints Engram delivered in this period, and reads made by the AI. Deliveries only; the record stays on this machine.",
+      sessions: "Sessions with a brief", hints: "Prompt hints", reads: "Reads by the AI", pending: "To review",
+      hintsSub: function (n) { return n + (n === 1 ? " different entry" : " different entries"); },
+      pendingSub: "Run piia-engram-review to open the review window, or use engram review in a terminal. Only approved entries are hinted.",
+      pendingUnknown: "—",
+      empty: "No activity recorded in this period.", off: "Activity recording is turned off (ENGRAM_ACTIVITY_LOG).",
+      loading: "Loading…", failed: "Could not read the activity record.", failedNet: "Could not read the activity record (network).",
+      events: { brief: "Resume brief", prompt_hint: "Prompt hint", tool_read: "Read by the AI" },
+      count: function (n) { return String(n); },
+      more: function (total, shown) { return total + " events in total, newest " + shown + " shown."; },
+      open: "Open this entry"
+    }
+  };
+  var ACT_CLIENTS = { claude_code: "Claude Code", codex: "Codex", cursor: "Cursor", mcp: "MCP", other: "other" };
+
+  function actEl(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = String(text);
+    return node;
+  }
+
+  function actClear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+
+  function actNumber(value) { var n = Number(value); return isFinite(n) && n > 0 ? Math.floor(n) : 0; }
+
+  function actTime(ts) {
+    var d = new Date(ts);
+    if (isNaN(d.getTime())) return String(ts || "");
+    function two(n) { return (n < 10 ? "0" : "") + n; }
+    return two(d.getMonth() + 1) + "-" + two(d.getDate()) + " " + two(d.getHours()) + ":" + two(d.getMinutes());
+  }
+
+  function actClientTag(name) {
+    var known = Object.prototype.hasOwnProperty.call(ACT_CLIENTS, name);
+    // Only a fixed set of class names is ever used; an unknown client keeps its
+    // own name as text and takes the neutral style.
+    return actEl("span", "client-tag client-" + (known ? name : "other"), known ? ACT_CLIENTS[name] : (name || "other"));
+  }
+
+  function actCard(label, value, sub, extraClass) {
+    var card = actEl("div", "card activity-card" + (extraClass ? " " + extraClass : ""));
+    card.appendChild(actEl("div", "n", value));
+    card.appendChild(actEl("div", "l", label));
+    if (sub) card.appendChild(actEl("div", "card-sub", sub));
+    return card;
+  }
+
+  function actOpenEntry(item) {
+    if (item.kind === "playbook") {
+      showView("playbooks");
+      loadPlaybooks().then(function () { showPlaybook(item.id); });
+    } else {
+      showView("memory");
+      showDetail(item.id);
+    }
+  }
+
+  function actCanOpen(item) {
+    if (item.kind === "playbook") return true;
+    return memory.some(function (m) { return m.id === item.id; });
+  }
+
+  function actItems(event, T) {
+    var box = actEl("div", "tl-items");
+    var items = event.items || [];
+    if (items.length === 0) {
+      var counts = event.counts || {};
+      var parts = Object.keys(counts).sort().map(function (k) { return k + " " + actNumber(counts[k]); });
+      if (parts.length === 0) return null;
+      box.appendChild(actEl("span", "tl-plain", parts.join(" · ")));
+      return box;
+    }
+    items.forEach(function (item) {
+      var label = item.title || item.id || "";
+      if (item.title && actCanOpen(item)) {
+        var link = actEl("button", "tl-item tl-item-link", label);
+        link.type = "button";
+        link.title = T.open;
+        link.onclick = function () { actOpenEntry(item); };
+        box.appendChild(link);
+      } else {
+        box.appendChild(actEl("span", "tl-item", label));
+      }
+    });
+    return box;
+  }
+
+  function renderActivity(res) {
+    var T = ACT_TEXT[res.language === "en" ? "en" : "zh"];
+    var act = res.activity || {}, s = act.summary || {};
+    var intro = document.getElementById("activity-intro");
+    if (intro) intro.textContent = T.intro;
+    var cards = document.getElementById("activity-cards");
+    actClear(cards);
+    cards.appendChild(actCard(T.sessions, actNumber(s.brief_sessions)));
+    cards.appendChild(actCard(T.hints, actNumber(s.prompt_hints), T.hintsSub(actNumber(s.hinted_items))));
+    cards.appendChild(actCard(T.reads, actNumber(s.tool_reads)));
+    var pending = typeof act.pending === "number" ? actNumber(act.pending) : T.pendingUnknown;
+    cards.appendChild(actCard(T.pending, pending, T.pendingSub, "activity-card-review"));
+
+    var line = document.getElementById("activity-timeline");
+    actClear(line);
+    var events = act.events || [];
+    if (events.length === 0) {
+      line.appendChild(actEl("p", "muted", T.empty));
+      if (act.recording === false) line.appendChild(actEl("p", "muted", T.off));
+      return;
+    }
+    events.forEach(function (event) {
+      var row = actEl("div", "tl-row");
+      var head = actEl("div", "tl-head");
+      head.appendChild(actEl("span", "tl-time", actTime(event.ts)));
+      head.appendChild(actClientTag(event.client));
+      var names = T.events;
+      head.appendChild(actEl("span", "tl-event",
+        Object.prototype.hasOwnProperty.call(names, event.event) ? names[event.event] : event.event));
+      head.appendChild(actEl("span", "tl-count", T.count(actNumber(event.count))));
+      if (event.project) head.appendChild(actEl("span", "tl-project", event.project));
+      row.appendChild(head);
+      var items = actItems(event, T);
+      if (items) row.appendChild(items);
+      line.appendChild(row);
+    });
+    var total = actNumber(act.events_total);
+    if (total > events.length) line.appendChild(actEl("p", "muted", T.more(total, events.length)));
+  }
+
+  function loadActivity() {
+    var line = document.getElementById("activity-timeline");
+    var pick = document.getElementById("activity-days");
+    if (!line) return;
+    var days = pick ? actNumber(pick.value) || 7 : 7;
+    var wait = ACT_TEXT.zh;
+    actClear(line);
+    line.appendChild(actEl("p", "muted", wait.loading));
+    api("/api/dock-activity?days=" + days).then(function (res) {
+      if (!res || !res.ok) {
+        actClear(line);
+        line.appendChild(actEl("p", "err", wait.failed + " / " + ACT_TEXT.en.failed));
+        return;
+      }
+      renderActivity(res);
+    }).catch(function () {
+      actClear(line);
+      line.appendChild(actEl("p", "err", wait.failedNet + " / " + ACT_TEXT.en.failedNet));
+    });
+  }
+  // --- activity view: end
+
   // 设置: language preference (a small write) + read-only governance/telemetry status.
   var settings = {};
   function loadSettings() {
@@ -444,6 +614,8 @@
   if (pbSearch) pbSearch.oninput = renderPlaybooks;
   var lz = document.getElementById("lang-zh");
   if (lz) lz.onclick = function () { setLanguage("zh"); };
+  var actDays = document.getElementById("activity-days");
+  if (actDays) actDays.onchange = loadActivity;
   var le = document.getElementById("lang-en");
   if (le) le.onclick = function () { setLanguage("en"); };
 

@@ -322,6 +322,21 @@ def dock_status_payload(eng: Any) -> dict:
     }
 
 
+def dock_activity_payload(eng: Any, *, days: Any = 7) -> dict:
+    """Zero-write view of the local activity record for the 活动 page: what Engram
+    delivered in the last ``days`` days (summary + newest-first events with entry
+    titles) and how many proposals wait for review. Takes an ALREADY-OPENED
+    read_only Engram. Never returns the store path, session ids, or anything the
+    record does not hold (it has no prompt text).
+    """
+    from piia_engram.activity_report import build_activity_report, clamp_days, store_language
+    try:
+        report = build_activity_report(eng, days=clamp_days(days))
+    except Exception as exc:  # never crash the dock — return a usable error
+        return {"ok": False, "error": str(exc)}
+    return {"ok": True, "read_only": True, "language": store_language(eng), "activity": report}
+
+
 def set_language(eng: Any, lang: str) -> dict:
     """Set the owner's preferred language (zh|en) — a small deliberate write shared by
     the CLI dock-set-lang and the HTTP route. Stores the human-readable profile value

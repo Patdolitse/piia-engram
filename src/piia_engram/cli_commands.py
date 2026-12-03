@@ -4738,11 +4738,65 @@ def _run_weekly(args: list[str]) -> int:
     want_json = "--json" in args
     # read_only=True → guaranteed zero-write: no audit.log, no session stamp, no
     # structure creation. The recap is a pure read surface (Codex final review).
-    recap = build_weekly_recap(Engram(read_only=True), project_folder=os.getcwd())
+    eng = Engram(read_only=True)
+    recap = build_weekly_recap(eng, project_folder=os.getcwd())
+    # What Engram delivered this week, from the local activity record (a read).
+    try:
+        from .activity_report import weekly_activity
+
+        delivered = weekly_activity(eng.root)
+    except Exception:
+        delivered = None
+    if delivered:
+        recap["activity"] = delivered
     if want_json:
         print(_json.dumps(recap, ensure_ascii=False, indent=2))
     else:
         print(render_weekly_text(recap))
+    return 0
+
+
+def _run_activity(args: list[str]) -> int:
+    """`engram activity [--days N] [--json]` — what Engram delivered lately.
+
+    Strictly READ-ONLY: a summary of the local activity record (briefs, prompt
+    hints, reads by the AI) followed by the most recent events.
+    """
+    import json as _json
+    import sys
+
+    from .activity_report import (
+        DATA_EVENT_LIMIT, DEFAULT_DAYS, MAX_DAYS, TEXT_EVENT_LIMIT,
+        build_activity_report, render_activity_text,
+    )
+    from .core import Engram
+    from .i18n import get_lang
+
+    usage = f"usage: engram activity [--days N] [--json]   (N: 1-{MAX_DAYS}, default {DEFAULT_DAYS})"
+    want_json = False
+    days = DEFAULT_DAYS
+    rest = list(args)
+    while rest:
+        arg = rest.pop(0)
+        if arg == "--json":
+            want_json = True
+        elif arg == "--days" or arg.startswith("--days="):
+            raw = arg.split("=", 1)[1] if "=" in arg else (rest.pop(0) if rest else "")
+            if not raw.isdigit() or not 1 <= int(raw) <= MAX_DAYS:
+                print(usage, file=sys.stderr)
+                return 2
+            days = int(raw)
+        else:
+            print(usage, file=sys.stderr)
+            return 2
+    report = build_activity_report(
+        Engram(read_only=True), days=days,
+        limit=DATA_EVENT_LIMIT if want_json else TEXT_EVENT_LIMIT,
+    )
+    if want_json:
+        print(_json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        print(render_activity_text(report, lang=get_lang()))
     return 0
 
 

@@ -94,3 +94,28 @@ tbody tr:hover { background: #f3f6ff; }
 .detail-msg { margin-top: 10px; font-size: 13px; min-height: 18px; }
 .detail-msg.ok { color: #15803d; }
 .detail-msg.err { color: #b91c1c; }
+
+/* Activity page. The Engram blue is the accent; each client has its own tag colour. */
+.activity-card { min-width: 150px; max-width: 300px; border-top: 3px solid #2563eb; }
+.activity-card .n { color: #1d4fd7; }
+.activity-card-review { border-top-color: #b45309; }
+.activity-card-review .n { color: #b45309; }
+.card-sub { color: #8a93a3; font-size: 12px; margin-top: 6px; line-height: 1.5; }
+.timeline { margin-top: 20px; max-width: 880px; border-left: 2px solid #2563eb; padding-left: 16px; display: flex; flex-direction: column; gap: 8px; }
+.tl-row { background: #fff; border: 1px solid #e6e8ec; border-radius: 10px; padding: 10px 14px; }
+.tl-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tl-time { color: #6b7280; font: 12.5px/1.4 ui-monospace, "SF Mono", Consolas, monospace; }
+.tl-event { font-weight: 600; }
+.tl-count { color: #1d4fd7; font-weight: 600; }
+.tl-project { color: #8a93a3; font-size: 12px; }
+.tl-items { margin-top: 7px; display: flex; flex-wrap: wrap; gap: 6px; }
+.tl-item { font: inherit; font-size: 13px; background: #f6f7f9; border: 1px solid #e6e8ec; border-radius: 7px; padding: 3px 9px; color: #1a1d24; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+.tl-item-link { cursor: pointer; color: #1d4fd7; border-color: #dbe4ff; background: #eef2ff; }
+.tl-item-link:hover { background: #dbe4ff; }
+.tl-plain { color: #6b7280; font-size: 13px; }
+.client-tag { font-size: 12px; padding: 2px 9px; border-radius: 999px; white-space: nowrap; font-weight: 600; }
+.client-claude_code { background: #ffedd5; color: #b4530a; }
+.client-codex { background: #dcfce7; color: #15803d; }
+.client-cursor { background: #ede9fe; color: #6d28d9; }
+.client-mcp { background: #e0f2fe; color: #0369a1; }
+.client-other { background: #eef0f3; color: #4b5563; }

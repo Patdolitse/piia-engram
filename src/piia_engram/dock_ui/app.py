@@ -17,6 +17,7 @@ from starlette.staticfiles import StaticFiles
 
 from .contracts import (
     archive_entry,
+    dock_activity_payload,
     dock_archived_list_payload,
     dock_memory_list_payload,
     dock_permissions_payload,
@@ -219,6 +220,19 @@ def create_app(engram: Any, *, auth_token: str, port: int) -> Starlette:
         payload = dock_permissions_payload(_Engram(root=engram.root, read_only=True))
         return _no_store(JSONResponse(payload))
 
+    async def dock_activity(request: Request) -> Response:
+        # 活动: zero-write read of the local activity record (what was delivered,
+        # when, to which client) plus the pending-review count. Session-gated.
+        if _current_session(request) is None:
+            return _no_store(
+                JSONResponse({"ok": False, "error": "unauthenticated"}, status_code=401)
+            )
+        days = request.query_params.get("days", "") or 7
+        from piia_engram.core import Engram as _Engram
+
+        payload = dock_activity_payload(_Engram(root=engram.root, read_only=True), days=days)
+        return _no_store(JSONResponse(payload))
+
     def _require_write_auth(request: Request) -> Response | None:
         # Owner gate for unsafe methods (Codex Option A): session + exact loopback
         # Origin + CSRF. Returns an error response so the caller bails BEFORE opening
@@ -299,6 +313,7 @@ def create_app(engram: Any, *, auth_token: str, port: int) -> Starlette:
         Route("/api/dock-archived", dock_archived, methods=["GET"]),
         Route("/api/dock-playbooks", dock_playbooks, methods=["GET"]),
         Route("/api/dock-permissions", dock_permissions, methods=["GET"]),
+        Route("/api/dock-activity", dock_activity, methods=["GET"]),
         Route("/api/dock-archive", dock_archive, methods=["POST"]),
         Route("/api/dock-restore", dock_restore, methods=["POST"]),
         Route("/api/dock-set-lang", dock_set_lang, methods=["POST"]),

@@ -71,6 +71,51 @@ the existing local review engine, not automatic background approval.
 成功，但可能已持久化部分结果；重新读取当前提案后再决定。中断批准沿用现有本地审核引擎，
 不自动后台批准。
 
+## Seeing what Engram did / 查看 Engram 做了什么
+
+The window title, which is also the text on its taskbar button, shows how many
+prompt hints Engram delivered today (by your local date) and how many proposals
+wait for review, for example `Engram · 3 hints today · 5 to review`. It is
+updated by the window's regular check of the queue and follows your Engram
+language preference. If the counts cannot be read, the title shows the pending
+count only. The title holds counts only, never proposal content.
+
+窗口标题（也就是任务栏按钮上的文字）显示 Engram 今天（按本地日期）送出的提问提示次数和
+待审提案数，例如 `Engram · 今天提示 3 次 · 待审 5`。它随窗口对队列的定时检查一起更新，
+语言跟随你的 Engram 语言偏好；读不到数据时只显示待审数。标题只有数字，不含提案内容。
+
+For the details, run `engram activity` in a terminal: a short summary of the
+last 7 days (sessions that received a brief, prompt hints and how many different
+entries they named, reads made by the AI, split by client and by project),
+followed by the most recent events with local times and entry titles. Use
+`--days N` for another period and `--json` for machine-readable output.
+`engram weekly` includes the same counts in one line. These commands only read.
+
+想看明细，在终端运行 `engram activity`：先是过去 7 天的小结（收到简报的会话数、提问提示
+次数及涉及的不同条目数、AI 主动读取次数，并按客户端和项目分列），再列出最近的事件（本地
+时间、条目标题）。`--days N` 换时间范围，`--json` 输出机器可读格式。`engram weekly` 也会用
+一行给出同样的数字。这些命令只读，不写任何东西。
+
+The browser Dock (`engram serve --ui`, optional `[ui]` extra) has an
+**活动 / Activity** page with the same summary as cards, the pending-review
+count, and a timeline of events with a coloured tag per client. Click an entry
+title to open that entry in the Dock. The page is read-only and, like the rest
+of the Dock, is served only to your signed-in local session.
+
+网页 Dock（`engram serve --ui`，可选的 `[ui]` 安装包）有一个 **活动 / Activity** 页：用卡片
+显示同样的小结和待审数，下面是按时间排列的事件，每个客户端有自己颜色的标签；点条目标题
+可在 Dock 里打开该条目。该页只读，和 Dock 其它页面一样只对本机已登录的会话开放。
+
+All of this comes from the local activity record described in the user guide's
+privacy section: it holds times, client names, counts, entry IDs, session IDs and project
+names, never prompt text, and is never sent anywhere. The numbers say what was
+delivered; they do not measure what the AI did with it. Setting
+`ENGRAM_ACTIVITY_LOG=off` stops new records, after which these views stop growing.
+
+以上内容都来自用户指南隐私一节所说的本地活动记录：只有时间、客户端名、条数、条目 ID、会话 ID 和
+项目名，不含提示词，从不外发。这些数字只表示送达了什么，不衡量 AI 是否用上。设置
+`ENGRAM_ACTIVITY_LOG=off` 后不再新增记录，这些视图也就不再增长。
+
 ## Boundaries / 边界
 
 MCP tools gain no approval, rejection, identity-application or global-trust
