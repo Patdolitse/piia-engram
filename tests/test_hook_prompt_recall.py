@@ -607,6 +607,53 @@ def test_budget_override_is_clamped_below_the_host_timeout(monkeypatch, raw, exp
     assert prompt_recall.BUDGET_SECONDS <= 1.5 < prompt_recall.HOOK_TIMEOUT_SECONDS - prompt_recall.HOST_MARGIN_SECONDS
 
 
+class _Busy(PermissionError):
+    winerror = 32  # ERROR_SHARING_VIOLATION
+
+
+def test_a_busy_state_file_costs_a_short_wait_and_names_nothing(store, run, monkeypatch):
+    """The state file goes through the retrying replace, with the hook's short limit."""
+    from piia_engram import atomic_replace
+
+    calls: list[float] = []
+
+    def busy(src, dst):
+        calls.append(time.monotonic())
+        raise _Busy(13, "busy")
+
+    monkeypatch.setattr(atomic_replace, "_IS_WINDOWS", True)
+    monkeypatch.setattr(atomic_replace.os, "replace", busy)
+
+    assert run(PORT_PROMPT) == ""
+    monkeypatch.undo()
+
+    assert len(calls) > 1  # retried
+    assert calls[-1] - calls[0] <= prompt_recall.STATE_REPLACE_RETRY_SECONDS + 0.3
+    state_dir = store / "logs" / prompt_recall.STATE_DIR_NAME
+    assert not any(name.endswith(".tmp") for name in os.listdir(state_dir))
+    assert "hook failed" in _log(store)
+
+
+def test_replace_with_retry_takes_a_shorter_limit(tmp_path, monkeypatch):
+    from piia_engram import atomic_replace
+
+    calls: list[float] = []
+
+    def busy(src, dst):
+        calls.append(time.monotonic())
+        raise _Busy(13, "busy")
+
+    monkeypatch.setattr(atomic_replace, "_IS_WINDOWS", True)
+    monkeypatch.setattr(atomic_replace.os, "replace", busy)
+    with pytest.raises(PermissionError):
+        atomic_replace.replace_with_retry(tmp_path / "a", tmp_path / "b", timeout=0)
+    assert len(calls) == 1
+    calls.clear()
+    with pytest.raises(PermissionError):
+        atomic_replace.replace_with_retry(tmp_path / "a", tmp_path / "b", timeout=0.05)
+    assert len(calls) > 1 and calls[-1] - calls[0] < 0.5
+
+
 # ---------------------------------------------------------------------------
 # read-only, offline
 # ---------------------------------------------------------------------------

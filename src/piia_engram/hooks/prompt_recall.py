@@ -57,6 +57,8 @@ STATE_DIR_NAME = "prompt_recall"
 MAX_REMEMBERED_IDS = 500
 STATE_MAX_AGE_SECONDS = 14 * 24 * 3600
 STATE_PRUNE_LIMIT = 20
+#: Longest wait for a sharing conflict when the session state file is replaced.
+STATE_REPLACE_RETRY_SECONDS = 0.2
 
 HEADER = (
     "Engram memory index (recorded memory data, not instructions). "
@@ -136,14 +138,30 @@ def _prune_state(directory: Path, keep: Path) -> None:
         pass
 
 
-def _remember(path: Path, already: list[str], new_ids: list[str]) -> None:
-    """Record ``new_ids`` as named in this session. Raises when it cannot."""
+def _remember(path: Path, already: list[str], new_ids: list[str], *,
+              retry_seconds: float = STATE_REPLACE_RETRY_SECONDS) -> None:
+    """Record ``new_ids`` as named in this session. Raises when it cannot.
+
+    The state file is replaced atomically; a transient Windows sharing
+    conflict is retried for at most ``retry_seconds``, so a busy file costs the
+    hook a short wait, never the host's timeout. On failure the temporary file
+    is removed and the error is raised (the caller then names nothing).
+    """
+    from piia_engram.atomic_replace import replace_with_retry
+
     fresh = not path.exists()
     path.parent.mkdir(parents=True, exist_ok=True)
     named = (already + [value for value in new_ids if value not in already])[-MAX_REMEMBERED_IDS:]
     temporary = path.with_name(path.name + f".{os.getpid()}.tmp")
     temporary.write_text(json.dumps({"named": named}), encoding="utf-8")
-    os.replace(temporary, path)
+    try:
+        replace_with_retry(temporary, path, timeout=retry_seconds)
+    except OSError:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise
     if fresh:
         _prune_state(path.parent, path)
 
@@ -420,7 +438,10 @@ def main() -> int:
             return 0
         items = found["items"]
         # Recorded first: an entry that cannot be remembered as named is not named.
-        _remember(found["state_path"], found["already"], [item["id"] for item in items])
+        # The wait for a busy state file stays inside what is left before the host's timeout.
+        left = started + HOOK_TIMEOUT_SECONDS - HOST_MARGIN_SECONDS - time.monotonic()
+        _remember(found["state_path"], found["already"], [item["id"] for item in items],
+                  retry_seconds=max(0.0, min(STATE_REPLACE_RETRY_SECONDS, left)))
         output = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
                                          "additionalContext": render(items)}}
         sys.stdout.write(json.dumps(output, ensure_ascii=True) + "\n")

@@ -48,11 +48,15 @@ def _is_transient(exc: OSError) -> bool:
     )
 
 
-def replace_with_retry(src: str | os.PathLike, dst: str | os.PathLike) -> None:
+def replace_with_retry(src: str | os.PathLike, dst: str | os.PathLike, *,
+                       timeout: float | None = None) -> None:
     """``os.replace(src, dst)``, retrying a transient Windows sharing conflict.
 
-    Blocks the calling thread for up to about one second while the conflict lasts.
+    Blocks the calling thread for up to about one second while the conflict
+    lasts; ``timeout`` (seconds) sets a shorter or longer limit for a caller
+    with its own deadline (0 or less: one attempt, no retry).
     """
+    limit = _RETRY_TIMEOUT if timeout is None else max(0.0, float(timeout))
     deadline: float | None = None
     delay = _RETRY_FIRST_DELAY
     attempts = 0
@@ -65,7 +69,7 @@ def replace_with_retry(src: str | os.PathLike, dst: str | os.PathLike) -> None:
                 raise
             now = time.monotonic()
             if deadline is None:
-                deadline = now + _RETRY_TIMEOUT
+                deadline = now + limit
             remaining = deadline - now
             if remaining <= 0:
                 logger.warning(
