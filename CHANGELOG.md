@@ -6,6 +6,36 @@ All notable changes to Engram are documented in this file. For detailed release 
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `engram loops` lists the open items a resume brief hands over (focus, next steps, blockers, constraints, last failure reason), and `engram loops close <id> --status done|cancelled|obsolete` closes one so the next session is not sent after finished work; `engram loops reopen <id>` undoes it. Both preview by default and apply with `--yes`, are written to the audit log, and are local owner commands that AI clients cannot call. A closed item comes back if a later record states it again. See [User guide](docs/user-guide.md).
+
+- A next step saved in a project checkpoint is no longer shown once a later session of the same project lists that same step as completed. When later sessions say nothing about the checkpoint's items, they stay, and the brief adds one `open_items` line saying they come from an earlier checkpoint.
+
+- Claude Code: a hook now runs on each prompt (UserPromptSubmit). `engram setup` and `engram doctor --fix` register it by default, next to the existing hooks. When titles of approved lessons, decisions or playbooks of the current project clearly match the prompt, it adds up to three lines of `kind id [approved]: title` to the context, plus one line saying which Engram tools return the full text; otherwise it adds nothing. It never adds the body of an entry, lists an entry at most once per session, reads the store read-only, makes no network request and always lets the prompt through. "Approved" means you approved the entry in `engram review`, confirmed it or pinned it, so a store in which you have reviewed nothing yet gets no lines. To turn it off, set `ENGRAM_PROMPT_HOOK=off` in the environment Claude Code passes to its hooks (for example the `env` block of `settings.json`). See [Claude Code](docs/integrations/claude-code.md).
+
+- Claude Code: `search_knowledge`, `get_relevant_knowledge` and `get_resume_brief` are marked to stay loaded from the start of a session instead of being deferred until the model searches for them. `"alwaysLoad": false` on the Engram server entry defers them again.
+
+- Lessons and decisions can carry an optional `applies_when`: one short sentence (at most 200 characters) saying in which situation the entry applies. `add_lesson`, `add_decision`, `memory_store` and `update_knowledge` accept it; a longer value is refused and nothing is written. It is shown on review cards (next to the condition of the entry a proposal would replace), found by search, kept through export and import, and shown on the entry's line in the resume brief. Entries without it are unchanged.
+
+- Opt-in: with `ENGRAM_LESSONS_FROM_FAILURES=1` in the environment of the process that works through the hook queue, a session that recorded why something failed, or a session summary that reports a user correction or a fixed failure together with the situation it happened in, produces at most one lesson proposal per session. Such a proposal always waits in the review queue, in every approval mode. Off by default.
+
+### Changed
+
+- **Behavior change:** the resume brief now lists lessons and decisions as a short index instead of their text: a title, the id and a label, at most three of each, the ones closest to the current focus and next steps first. The label is `approved` for an entry you approved in `engram review`, confirmed or pinned, and `auto-extracted, unreviewed` for an entry an agent saved in the default approval mode; approved entries come first. The two sections are now headed `Lessons (index)` and `Decisions (index)`, and one line after them says that `search_knowledge` returns the full text. Entries waiting for review are still left out.
+
+- **Behavior change:** the default instruction block that `engram setup` writes for Claude Code, Cursor, Codex and Windsurf now asks the AI to read memory when it resumes earlier work or needs past preferences, lessons or decisions, to write only when something worth keeping comes up, and to call `wrap_up_session` when you ask or when work pauses, rather than on every task and at the end of every session. `engram setup` and `engram doctor --fix` replace a block that is still an unedited earlier default; a block you edited is left alone. The strict-mode block is unchanged.
+
+- **Behavior change:** in the default approval mode, a new decision that has the same question as an existing one but a different choice is no longer held as a proposal to replace it when the two clearly apply to different situations (different `applies_when`, or topic labels with nothing in common). It is saved alongside the earlier decision and the two are linked. When the situations are the same or cannot be told apart it is still a proposal, and strict mode is unchanged.
+
+### Fixed
+
+- The resume brief named two retrieval tools and two review tools that are not MCP tools. It now names `get_project_context` and `get_recent_context`, and says that pending items are reviewed with the local `engram review`.
+
+- Building the resume brief no longer slows down with the number of lessons and decisions in a project; on a store with thousands of entries it could take longer than the session-start hook waits.
+
 ## [4.30.0] - 2026-11-27
 
 ### Added

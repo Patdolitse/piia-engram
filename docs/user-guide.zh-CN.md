@@ -244,6 +244,12 @@ staged 条目始终在你掌控之中：
   被拒绝或已弃用的标记，都会让条目被排除。
 - 最近的会话检查点与活动记录也会出现在接续简报和会话开始上下文中，用于接续工作，
   无需 Owner 审核。它们描述近期活动与下一步，不代表已审核的长期知识。
+- 接续简报把经验和决策列成简短的索引：标题、id 和一个标注，每类最多三条。`approved`
+  表示你在 `engram review` 里批准过、确认过或置顶过这条；`auto-extracted, unreviewed`
+  表示它是 AI 在默认审批模式下直接保存的，还没有人看过。条目带 `applies_when` 时，
+  会显示在这一行里。正文用 `search_knowledge` 查一次即可取得。在 Claude Code 里，
+  每次提问时运行的 hook 会把与提问相符的 `approved` 条目标题加进上下文，最多三条；
+  详见 [Claude Code](integrations/claude-code.md)。
 - `search_knowledge` 把待审条目单独列在 `pending` 分组里（每条标
   `pending_untrusted`），不和结果混排；被取代的条目默认不返回，传
   `include_superseded=true` 时单独分组返回。`{"tier": "archived"}` 过滤返回空；

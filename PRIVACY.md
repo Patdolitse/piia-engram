@@ -77,6 +77,16 @@ deliberately over-broad, so legitimate content hashes or checksums in a
 session may cause some candidate items to be dropped. Review staged items
 with `engram review` and delete anything unwanted.
 
+## Prompt hook (Claude Code, on by default)
+
+`engram setup` registers a Claude Code hook that runs each time you send a
+prompt. It reads the prompt on your machine to see whether the titles of
+approved memories match it, and may add up to three of those titles to the
+context. The prompt is not stored, logged or sent anywhere; the hook keeps only
+the ids it already listed in the session, in a small file under `logs/` in the
+data directory. It makes no network request. `ENGRAM_PROMPT_HOOK=off` turns it
+off. See [Claude Code](docs/integrations/claude-code.md).
+
 ## Network requests
 
 ### Default identity and knowledge tools: zero network requests

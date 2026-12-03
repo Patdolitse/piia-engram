@@ -320,6 +320,14 @@ Long-term knowledge and session continuity have separate review boundaries:
 - Recent session checkpoints and activity records can also appear in resume
   briefs and session-start context for continuity, without owner review. They
   describe recent work and next steps; they are not reviewed long-term knowledge.
+- The resume brief lists lessons and decisions as a short index: a title, the id
+  and a label, at most three of each. `approved` means you approved the entry in
+  `engram review`, confirmed it or pinned it; `auto-extracted, unreviewed` means
+  an agent saved it in the default approval mode and nobody looked at it yet. An
+  entry that has an `applies_when` shows it on its line. The full text is one
+  `search_knowledge` call away. In Claude Code, a hook that runs on each prompt
+  can add the titles of up to three `approved` entries that match the prompt; see
+  [Claude Code](integrations/claude-code.md).
 - `search_knowledge` lists items waiting for review in a separate `pending`
   group (each marked `pending_untrusted`), never mixed into the results.
   Replaced items are left out unless you pass `include_superseded=true`.

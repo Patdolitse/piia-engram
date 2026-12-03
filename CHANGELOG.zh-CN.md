@@ -6,6 +6,36 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/)。版本号遵循[语义化版本](https://semver.org/)。
 
+## [Unreleased]
+
+### 新增
+
+- `engram loops` 列出续接简报交接的开放事项（当前焦点、下一步、卡点、约束、上次失败原因）；`engram loops close <id> --status done|cancelled|obsolete` 关闭其中一项，下一个会话就不会再被引去做已经做完的事；`engram loops reopen <id>` 撤销关闭。两者默认只预览，加 `--yes` 才执行，会写入审计日志，都是本地 Owner 命令，AI 客户端不能调用。更晚的记录再次写到已关闭的事项时，它会重新显示。详见[用户指南](docs/user-guide.zh-CN.md)。
+
+- 项目检查点里保存的“下一步”，如果同一项目更晚的会话把同一件事列为已完成，就不再显示。更晚的会话没有提到检查点里的事项时，事项会保留，简报里多一行 `open_items`，说明它们来自较早的检查点。
+
+- Claude Code：新增一个每次提问时运行的 hook（UserPromptSubmit）。`engram setup` 和 `engram doctor --fix` 默认会注册它，与现有 hook 一起。当前项目里已批准的经验、决策或 Playbook 的标题与提问明显相符时，它往上下文里加最多三行 `类型 id [approved]: 标题`，外加一行说明哪些 Engram 工具能取到正文；否则什么都不加。它从不加入条目正文，同一条目每个会话最多列一次，只读访问存储，不发起网络请求，并且始终放行提问。“已批准”指你在 `engram review` 里批准过、确认过或置顶过的条目，所以一条都还没审核过的存储不会得到任何内容。关闭方式：在 Claude Code 传给 hook 的环境里设置 `ENGRAM_PROMPT_HOOK=off`（例如 `settings.json` 的 `env` 块）。详见 [Claude Code](docs/integrations/claude-code.md)。
+
+- Claude Code：`search_knowledge`、`get_relevant_knowledge` 和 `get_resume_brief` 被标记为会话一开始就加载，而不是等模型搜索工具时才加载。在 Engram 的 server 配置项上设置 `"alwaysLoad": false` 可恢复延迟加载。
+
+- 经验和决策可以带一个可选的 `applies_when`：用一句话（最多 200 字符）说明这条在什么情况下适用。`add_lesson`、`add_decision`、`memory_store` 和 `update_knowledge` 都接受它；超长会被拒绝，不写入任何内容。它会显示在审核卡片上（并与提案要取代的那条的条件并排显示），能被搜索到，导出导入不丢失，也会显示在续接简报里该条目的那一行。没有这个字段的条目不受影响。
+
+- 可选功能：在处理 hook 队列的那个进程的环境里设置 `ENGRAM_LESSONS_FROM_FAILURES=1` 后，如果一个会话记录了某件事失败的原因，或会话摘要报告了一次用户纠正或一次已修复的失败并说明了发生的情况，每个会话最多产生一条经验提案。这类提案在任何审批模式下都进入待审队列等待审核。默认关闭。
+
+### 变更
+
+- **行为变化：** 续接简报里的经验和决策现在是简短的索引，不再是正文：每条一个标题、id 和一个标注，每类最多三条，与当前焦点和下一步最接近的排在前面。你在 `engram review` 里批准过、确认过或置顶过的条目标为 `approved`；AI 在默认审批模式下直接保存的条目标为 `auto-extracted, unreviewed`；已批准的排在前面。两个小节的标题改为 `Lessons (index)` 和 `Decisions (index)`，其后有一行说明 `search_knowledge` 可以取到正文。待审条目仍然不出现。
+
+- **行为变化：** `engram setup` 为 Claude Code、Cursor、Codex 和 Windsurf 写入的默认指令片段，现在要求 AI 在接续之前的工作、或需要历史偏好、经验、决策时才读取记忆，只在出现值得长期保留的内容时才写入，并在你要求或工作暂停待续时才调用 `wrap_up_session`，而不是每个任务都读、每次会话结束都保存。`engram setup` 和 `engram doctor --fix` 会替换仍是旧版默认内容且未被改动的片段；你改过的片段不会被动。严格模式的片段不变。
+
+- **行为变化：** 在默认审批模式下，新决策与已有决策问题相同、选择不同时，如果两者明显适用于不同的情况（`applies_when` 不同，或主题标签完全不重合），不再被扣为“取代旧决策”的提案，而是与旧决策并存并互相关联。情况相同或分辨不出时仍然是提案；严格模式不变。
+
+### 修复
+
+- 续接简报里点名了两个取回工具和两个审核工具，它们并不是 MCP 工具。现在点名的是 `get_project_context` 和 `get_recent_context`，并说明待审条目由本地的 `engram review` 处理。
+
+- 生成续接简报的耗时不再随项目内经验和决策的数量增长；此前在有几千条的存储上，耗时可能超过会话开始 hook 的等待时间。
+
 ## [4.30.0] - 2026-11-27
 
 ### 新增

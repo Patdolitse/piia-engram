@@ -336,7 +336,7 @@ $ engram doctor
     [ok] Instruction files: 3/4 found, 3 fresh
     [ok] Project rule files: 1 found
     [ok] Shared instructions: 1 found
-    [ok] Claude hooks: 4/4 registered
+    [ok] Claude hooks: 5/5 registered
     [ok] Report is metadata-only (hashes + counts; no rule bodies)
 
   -- Continuity --
