@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import applies_when as _applies_when
 from . import capacity as _capacity
 from . import pinning as _pinning
 from . import tombstones as _tombstones
@@ -716,11 +717,38 @@ class ImportExportMixin:
         """The merge dedup key: a lesson's summary, a decision's question."""
         return str(row.get("summary" if kind == "lesson" else "question") or "")
 
-    def _prepare_import_rows(self, kind: str, rows: Any) -> list[dict]:
+    @staticmethod
+    def _import_applies_when(kind: str, item: dict, warnings: list[str] | None) -> None:
+        """Hold an imported ``applies_when`` to the write-time rules (in place).
+
+        Control characters and runs of spaces are cleaned as on a write; a value
+        that is not text, or blank, is dropped; a value over the limit is cut to
+        it and noted in ``warnings``. The rest of the row is imported as usual.
+        """
+        field = _applies_when.FIELD
+        if field not in item:
+            return
+        value = item[field]
+        text = _applies_when.clean(value)
+        rid = str(item.get("id") or "?")
+        if not isinstance(value, str) or not text:
+            item.pop(field, None)
+            if value not in (None, "") and warnings is not None:
+                warnings.append(f"{kind} {rid}: applies_when was not text and was left out")
+            return
+        if len(text) > _applies_when.MAX_CHARS:
+            text = text[: _applies_when.MAX_CHARS - 1].rstrip() + "\u2026"
+            if warnings is not None:
+                warnings.append(f"{kind} {rid}: applies_when was too long and was shortened")
+        item[field] = text
+
+    def _prepare_import_rows(self, kind: str, rows: Any, warnings: list[str] | None = None) -> list[dict]:
         """Normalized copies of the incoming rows; a row without an id gets a stable one.
 
         The id is derived from the row's identity text, so importing the same
-        file again finds the same rows instead of adding copies.
+        file again finds the same rows instead of adding copies. ``applies_when``
+        is held to the write-time rules; what had to change is added to
+        ``warnings`` when a list is given.
         """
         prepared: list[dict] = []
         for row in rows if isinstance(rows, list) else []:
@@ -733,6 +761,7 @@ class ImportExportMixin:
                 extra = item.get("choice") if kind == "decision" else item.get("domain")
                 seed = f"import:{kind}:{self._entry_identity_text(item, kind)}\n{extra or ''}"
                 item["id"] = hashlib.sha256(seed.encode("utf-8")).hexdigest()[:12]
+            self._import_applies_when(kind, item, warnings)
             _write_provenance.stamp_imported(item)
             prepared.append(self._ensure_fields(item, kind))
         return prepared
@@ -1139,19 +1168,22 @@ class ImportExportMixin:
         payload, or ``{"error": "capacity_full", ...}`` with nothing written
         when reviewed memories would exceed the hard cap.
         """
+        warnings: list[str] = []
         incoming = {
-            kind: self._prepare_import_rows(kind, knowledge.get(section))
+            kind: self._prepare_import_rows(kind, knowledge.get(section), warnings)
             for section, kind in self._IMPORT_ROW_SECTIONS
             if knowledge.get(section)
         }
         segment = data.get("overflow_archive") if isinstance(data.get("overflow_archive"), dict) else {}
         archive_in = {
-            kind: self._prepare_import_rows(kind, segment.get(section))
+            kind: self._prepare_import_rows(kind, segment.get(section), warnings)
             for section, kind in self._IMPORT_ROW_SECTIONS
         }
         relations_in = validate_edges(knowledge.get("relations") or []) if "relations" in knowledge else None
         items = self._materialize_items(knowledge, conflicts) if merge and materialize else []
         report: dict[str, Any] = {}
+        if warnings:
+            report["warnings"] = warnings
         if merge and materialize:
             report["version_chain_materialization"] = {
                 "enabled": True, "materialized": 0, "skipped": 0, "items": [],
@@ -1769,4 +1801,6 @@ class ImportExportMixin:
             result["version_chain_materialization"] = version_chain_materialization
         if pinned_report is not None:
             result["pinned"] = pinned_report
+        if rows_report.get("warnings"):
+            result["warnings"] = list(rows_report["warnings"])
         return result

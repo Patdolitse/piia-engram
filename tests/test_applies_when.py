@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from piia_engram import cli_commands, mcp_server, review_cli, review_interactive
+from piia_engram import applies_when, cli_commands, mcp_server, review_cli, review_interactive
 from piia_engram.core import Engram
 
 WHEN = "the service runs behind the corporate proxy"
@@ -337,6 +337,44 @@ def test_merge_import_notices_a_changed_condition(eng, tmp_path):
     changed_fields = [c["changed_fields"] for c in result["conflicts"] if c["section"] == "lessons"]
     assert changed_fields == [["applies_when"]]
     assert _row(eng, lesson["id"])["applies_when"] == WHEN  # the local entry is not overwritten
+
+
+@pytest.mark.parametrize("merge", [True, False])
+def test_import_holds_the_field_to_the_write_rules(eng, tmp_path, merge):
+    kept = eng.add_lesson({"summary": "Set the timeout to 30 seconds", "applies_when": WHEN})
+    long_one = eng.add_lesson({"summary": "Pin the base image digest"})
+    odd = eng.add_decision({"question": "Which HTTP client?", "choice": "httpx"})
+    backup = eng.export_all_with_summary(str(tmp_path / "backup.json"))
+    data = json.loads(Path(backup["path"]).read_text(encoding="utf-8"))
+    for row in data["knowledge"]["lessons"] + data["knowledge"]["decisions"]:
+        if row["id"] == long_one["id"]:
+            row["applies_when"] = "when\tthe\x00 build " + "runs " * 80
+        if row["id"] == odd["id"]:
+            row["applies_when"] = {"not": "text"}
+    edited = tmp_path / "edited.json"
+    edited.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    restored = Engram(root=tmp_path / "restored")
+    result = restored.import_all(str(edited), merge=merge)
+
+    assert result["status"] == "success"
+    shortened = _row(restored, long_one["id"])["applies_when"]
+    assert len(shortened) <= applies_when.MAX_CHARS and shortened.startswith("when the build runs")
+    assert all(ch.isprintable() for ch in shortened)
+    assert "applies_when" not in _row(restored, odd["id"])
+    assert _row(restored, kept["id"])["applies_when"] == WHEN
+    assert _row(restored, odd["id"])["choice"] == "httpx"  # the rest of the row is imported
+    warnings = result["warnings"]
+    assert len(warnings) == 2
+    assert any(long_one["id"] in w and "shortened" in w for w in warnings)
+    assert any(odd["id"] in w and "left out" in w for w in warnings)
+
+
+def test_import_without_changes_has_no_warnings(eng, tmp_path):
+    eng.add_lesson({"summary": "Set the timeout to 30 seconds", "applies_when": WHEN})
+    backup = eng.export_all_with_summary(str(tmp_path / "backup.json"))
+    result = Engram(root=tmp_path / "restored").import_all(backup["path"], merge=True)
+    assert "warnings" not in result
 
 
 # ---------------------------------------------------------------------------
