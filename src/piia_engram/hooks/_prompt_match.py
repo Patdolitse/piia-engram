@@ -19,6 +19,11 @@ Gate
     At least ``MIN_HEAD_UNITS`` matched headline words, and a score of at least
     ``max(MIN_SCORE, QUERY_SCALE x prompt words)`` so that a long prompt needs
     proportionally more overlap than a short one.
+Same topic
+    A newer headline covers an older one when the older headline's words,
+    weighted by their rarity among all headlines, are at least
+    ``SAME_TOPIC_SHARE`` present in the newer one, with at least
+    ``SAME_TOPIC_MIN_SHARED`` shared words that are not in every headline.
 """
 
 from __future__ import annotations
@@ -36,6 +41,8 @@ MIN_SCORE = 2.0
 QUERY_SCALE = 0.12
 BODY_WEIGHT = 0.5
 CJK_UNIT = 0.5
+SAME_TOPIC_SHARE = 0.5
+SAME_TOPIC_MIN_SHARED = 2
 
 _STOP_WORDS = frozenset("""
 about above after again all also and any are because been before being below between both but
@@ -103,7 +110,7 @@ def rank(prompt: str, entries: Sequence[tuple[str, str]]) -> list[tuple[int, flo
     """Indexes of the ``(head, body)`` entries that pass the gate, best first.
 
     Ties keep the input order, so the caller decides which of two equal entries
-    comes first.
+    comes first (the prompt hook passes the newest first).
     """
     query = tokens((prompt or "")[:MAX_PROMPT_CHARS])
     query_units = sum(query.values())
@@ -141,6 +148,33 @@ def rank(prompt: str, entries: Sequence[tuple[str, str]]) -> list[tuple[int, flo
             passed.append((index, score))
     passed.sort(key=lambda pair: -pair[1])
     return passed
+
+
+class SameTopic:
+    """Which newer headline covers an older one (see "Same topic" above)."""
+
+    def __init__(self, heads: Sequence[str]):
+        self._heads = [tokens(head or "") for head in heads]
+        frequency: dict[str, int] = {}
+        for head in self._heads:
+            for token in head:
+                frequency[token] = frequency.get(token, 0) + 1
+        count = len(self._heads)
+        scale = math.log(count + 1) if count else 1.0
+        self._rarity = {
+            token: math.log((count + 1) / seen) / scale for token, seen in frequency.items()
+        }
+
+    def covers(self, older: int, newer: int) -> bool:
+        """Whether headline ``newer`` covers headline ``older``."""
+        old, new = self._heads[older], self._heads[newer]
+        total = sum(self._rarity[token] * unit for token, unit in old.items())
+        if total <= 0:
+            return False
+        shared = [token for token in old if token in new and self._rarity[token] > 0]
+        if len(shared) < SAME_TOPIC_MIN_SHARED:
+            return False
+        return sum(self._rarity[token] * old[token] for token in shared) / total >= SAME_TOPIC_SHARE
 
 
 def one_line(text: object, limit: int) -> str:

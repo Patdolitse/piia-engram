@@ -8,6 +8,14 @@ written to stdout when no entry matches well enough, when the hook is switched
 off (``ENGRAM_PROMPT_HOOK=off``), when the time budget runs out, or on any
 error: the prompt always goes through, with exit status 0.
 
+Newer first: among entries that match equally well the newer one is named. A
+matching lesson or decision whose headline a newer one of the same kind covers
+(same topic, nothing recorded that one replaces the other) gives its place to
+that newer entry when the newer one does not match on its own, so the hook
+does not point at the older entry alone; when both match, the newer one is
+named first.
+Superseded, archived, outdated or deprecated entries are never candidates.
+
 An entry is named at most once per session. The ids already named are kept in
 ``<ENGRAM_DIR>/logs/prompt_recall/<hash of the session id>.json``; every run is
 its own process, so this file is the only memory between prompts.
@@ -185,8 +193,32 @@ def _project_scope(eng, project_folder: str):
     return visible
 
 
+def _revised_at(row: dict) -> str:
+    """When the entry last said something new: written, or its content last edited.
+
+    ``timestamp`` (``created_at`` for a playbook); for an entry whose content was
+    edited (version above 1) the later of that and ``last_updated``. Compared as
+    ``YYYY-MM-DDTHH:MM:SS`` text; '' when unknown.
+    """
+    def norm(value) -> str:
+        text = str(value or "").strip().replace(" ", "T")[:19]
+        return text if len(text) == 19 and text[4] == "-" and text[10] == "T" else ""
+
+    when = norm(row.get("timestamp") or row.get("created_at"))
+    try:
+        edited = int(row.get("version") or 1) > 1
+    except (TypeError, ValueError):
+        edited = False
+    if edited:
+        when = max(when, norm(row.get("last_updated")))
+    return when
+
+
 def _candidates(eng, project_folder: str) -> list[dict]:
-    """Owner-reviewed, current entries visible for the project: ``kind, id, title, head, body``.
+    """Owner-reviewed, current entries visible for the project, newest first.
+
+    Each is ``kind, id, title, head, body, when``. Newest first means by
+    :func:`_revised_at`, then by the later position in the store file.
 
     "Approved" is the resume brief's test (``recall_policy.is_owner_reviewed``):
     trusted and carrying a trace of the Owner's review. A store where nothing
@@ -213,7 +245,8 @@ def _candidates(eng, project_folder: str) -> list[dict]:
                 head = _text(row.get("title"), row.get("question"))
                 body = _text(row.get("choice"), row.get("reasoning"), row.get("detail"))
             if title and not _unreadable(title):
-                found.append({"kind": kind, "id": row["id"], "title": title, "head": head, "body": body})
+                found.append({"kind": kind, "id": row["id"], "title": title, "head": head, "body": body,
+                              "when": _revised_at(row)})
     for row in eng._read_playbook_index():
         if not isinstance(row, dict) or not isinstance(row.get("id"), str):
             continue
@@ -224,8 +257,10 @@ def _candidates(eng, project_folder: str) -> list[dict]:
             found.append({
                 "kind": "playbook", "id": row["id"], "title": title,
                 "head": _text(title, row.get("triggers")), "body": _text(row.get("domain")),
+                "when": _revised_at(row),
             })
-    return found
+    order = sorted(range(len(found)), key=lambda i: (found[i]["when"], i), reverse=True)
+    return [found[i] for i in order]
 
 
 def _playbook_confirmed(eng, playbook_id: str, project_folder: str, index) -> bool:
@@ -254,7 +289,18 @@ def select(eng, prompt: str, project_folder: str, already_named: list[str]) -> l
     chosen: list[dict] = []
     playbook_reads = 0
     index = None
+    topics = _prompt_match.SameTopic([item["head"] for item in candidates]) if ranked else None
+    passing = {position for position, _score in ranked}
+    order: list[int] = []
     for position, _score in ranked:
+        newer = _newer_on_topic(candidates, topics, position)
+        if newer is None:
+            order.append(position)
+        elif newer in passing:
+            order.extend((newer, position))  # both match: the newer one comes first
+        else:
+            order.append(newer)  # only the older matches: the newer takes its place
+    for position in order:
         item = candidates[position]
         if item["id"] in skip:
             continue
@@ -271,6 +317,19 @@ def select(eng, prompt: str, project_folder: str, already_named: list[str]) -> l
         if len(chosen) >= MAX_ITEMS:
             break
     return chosen
+
+
+def _newer_on_topic(candidates: list[dict], topics, position: int) -> int | None:
+    """The newest lesson or decision of the same kind whose headline covers this one, or None.
+
+    ``candidates`` is newest first, so a newer entry has a smaller position.
+    Playbooks are never replaced this way.
+    """
+    kind = candidates[position]["kind"]
+    if kind == "playbook" or topics is None:
+        return None
+    return next((other for other in range(position)
+                 if candidates[other]["kind"] == kind and topics.covers(position, other)), None)
 
 
 def render(items: list[dict]) -> str:

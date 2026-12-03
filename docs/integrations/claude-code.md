@@ -164,7 +164,9 @@ Setup also registers a UserPromptSubmit hook. When you send a prompt, it looks
 at the approved lessons, decisions and playbooks visible for the current project
 and, if some of their titles clearly match the prompt, adds up to three lines of
 `[approved] kind id: title` to the context, followed by one line saying which
-Engram tools return the full text and the review history. It never adds the
+Engram tools return the full text and the review history. When an older and a
+newer approved entry are on the same topic, it names the newer one first; an
+entry that was replaced, archived or retired is never named. It never adds the
 body of an entry, never lists an entry that is waiting for review, and names an
 entry at most once per session. When nothing matches clearly it adds nothing.
 

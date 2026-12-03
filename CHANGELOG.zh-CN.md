@@ -14,7 +14,7 @@
 
 - 项目检查点里保存的“下一步”，如果同一项目更晚的会话把同一件事列为已完成，就不再显示。更晚的会话没有提到检查点里的事项时，事项会保留，简报里多一行 `open_items`，说明它们来自较早的检查点。
 
-- Claude Code：新增一个每次提问时运行的 hook（UserPromptSubmit）。`engram setup` 和 `engram doctor --fix` 默认会注册它，与现有 hook 一起。当前项目里已批准的经验、决策或 Playbook 的标题与提问明显相符时，它往上下文里加最多三行 `[approved] 类型 id: 标题`，外加一行说明哪些 Engram 工具能取到正文；否则什么都不加。它从不加入条目正文，同一条目每个会话最多列一次，只读访问存储，不发起网络请求，并且始终放行提问。“已批准”指你在 `engram review` 里批准过、用 `engram confirm` 确认过或置顶过、且之后内容没有被修改的条目；AI 经 MCP 做的确认不算。一条都还没审核过的存储不会得到任何内容。关闭方式：在 Claude Code 传给 hook 的环境里设置 `ENGRAM_PROMPT_HOOK=off`（例如 `settings.json` 的 `env` 块）。详见 [Claude Code](docs/integrations/claude-code.md)。
+- Claude Code：新增一个每次提问时运行的 hook（UserPromptSubmit）。`engram setup` 和 `engram doctor --fix` 默认会注册它，与现有 hook 一起。当前项目里已批准的经验、决策或 Playbook 的标题与提问明显相符时，它往上下文里加最多三行 `[approved] 类型 id: 标题`，外加一行说明哪些 Engram 工具能取到正文；否则什么都不加。同一主题有一新一旧两条已批准条目时，先列较新的那条；已被取代、归档或停用的条目从不列出。它从不加入条目正文，同一条目每个会话最多列一次，只读访问存储，不发起网络请求，并且始终放行提问。“已批准”指你在 `engram review` 里批准过、用 `engram confirm` 确认过或置顶过、且之后内容没有被修改的条目；AI 经 MCP 做的确认不算。一条都还没审核过的存储不会得到任何内容。关闭方式：在 Claude Code 传给 hook 的环境里设置 `ENGRAM_PROMPT_HOOK=off`（例如 `settings.json` 的 `env` 块）。详见 [Claude Code](docs/integrations/claude-code.md)。
 
 - Claude Code：`search_knowledge`、`get_relevant_knowledge` 和 `get_resume_brief` 被标记为会话一开始就加载，而不是等模型搜索工具时才加载。在 Engram 的 server 配置项上设置 `"alwaysLoad": false` 可恢复延迟加载。
 
