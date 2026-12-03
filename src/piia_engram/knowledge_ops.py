@@ -732,6 +732,17 @@ class KnowledgeOpsMixin:
         provenance.update(stamp)
         if confirmation_source in {"human", "test_signal", "anchor"}:
             provenance["confirmation_source"] = confirmation_source
+            # Every confirmation records where it came from. Only one made
+            # outside the MCP server (engram review, the local CLI) is an
+            # Owner review, and it covers the entry as it is now: a later
+            # content edit raises the version and the review no longer counts.
+            origin = _write_provenance.current().get("origin") or _write_provenance.ORIGIN_LOCAL
+            provenance["confirmation_origin"] = origin
+            if origin != _write_provenance.ORIGIN_MCP:
+                try:
+                    provenance["owner_reviewed_version"] = int(entry.get("version") or 1)
+                except (TypeError, ValueError):
+                    provenance.pop("owner_reviewed_version", None)
         entry["provenance"] = provenance
         entry["last_reviewed"] = reviewed_at
         entry["last_updated"] = reviewed_at

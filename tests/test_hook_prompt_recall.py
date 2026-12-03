@@ -47,13 +47,18 @@ def _drop_unset(row: dict) -> dict:
     return {key: value for key, value in row.items() if value is not None}
 
 
+# What a local Owner review leaves on a row (engram review approval).
+OWNER_REVIEW_STAMP = {"confirmation_source": "human", "confirmation_origin": "cli",
+                      "owner_reviewed_version": 1}
+
+
 # The helpers below write rows the Owner reviewed (the trace an approval
 # leaves). ``provenance=None`` / ``promotion_reason=None`` writes a row saved
 # the default way: usable, reviewed by nobody.
 def _lesson(rid: str, summary: str, **extra) -> dict:
     row = {"id": rid, "summary": summary, "detail": f"{BODY}-detail of {rid}", "domain": "testing",
            "status": "active", "tier": "verified", "timestamp": "2026-10-01T00:00:00",
-           "provenance": {"confirmation_source": "human"}}
+           "provenance": dict(OWNER_REVIEW_STAMP)}
     row.update(extra)
     return _drop_unset(row)
 
@@ -62,7 +67,7 @@ def _decision(rid: str, title: str, **extra) -> dict:
     row = {"id": rid, "title": title, "question": f"{title}?", "choice": f"{BODY}-choice of {rid}",
            "reasoning": f"{BODY}-reasoning of {rid}", "domain": "testing", "status": "active",
            "tier": "verified", "timestamp": "2026-10-01T00:00:00",
-           "provenance": {"confirmation_source": "human"}}
+           "provenance": dict(OWNER_REVIEW_STAMP)}
     row.update(extra)
     return _drop_unset(row)
 

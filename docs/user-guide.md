@@ -322,8 +322,10 @@ Long-term knowledge and session continuity have separate review boundaries:
   describe recent work and next steps; they are not reviewed long-term knowledge.
 - The resume brief lists lessons and decisions as a short index: a title, the id
   and a label, at most three of each. `approved` means you approved the entry in
-  `engram review`, confirmed it or pinned it; `auto-extracted, unreviewed` means
-  an agent saved it in the default approval mode and nobody looked at it yet. An
+  `engram review`, confirmed it with `engram confirm` or pinned it, and its
+  content has not been edited since; `auto-extracted, unreviewed` means nobody
+  reviewed the current content yet (a confirmation an agent makes over MCP does
+  not count). An
   entry that has an `applies_when` shows it on its line. The full text is one
   `search_knowledge` call away. In Claude Code, a hook that runs on each prompt
   can add the titles of up to three `approved` entries that match the prompt; see

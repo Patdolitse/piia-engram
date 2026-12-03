@@ -76,6 +76,11 @@ MEMORY_STATES = frozenset({"staging", "verified", "rejected", "deprecated"})
 MEMORY_RISK_LEVELS = frozenset({"low", "medium", "high"})
 OWNER_ONLY_PROVENANCE_FIELDS: tuple[str, ...] = (
     "confirmation_source",
+    # Where a confirmation came from, and the entry version a local Owner
+    # review covered (see recall_policy.is_owner_reviewed). Written only by
+    # the confirmation paths.
+    "confirmation_origin",
+    "owner_reviewed_version",
     "anchor_status",
     "anchor_project_id",
     "anchor_ref",

@@ -21,7 +21,8 @@ from piia_engram import storage
 from piia_engram.core import Engram
 
 SIZES = (12, 600)
-OWNER_REVIEWED = {"confirmation_source": "human"}
+# What a local Owner review leaves on a row (engram review approval).
+OWNER_REVIEWED = {"confirmation_source": "human", "confirmation_origin": "cli", "owner_reviewed_version": 1}
 
 
 def _rows(kind: str, count: int, project: Path, *, path_keyed: bool) -> list[dict]:

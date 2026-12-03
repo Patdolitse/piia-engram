@@ -169,9 +169,11 @@ body of an entry, never lists an entry that is waiting for review, and names an
 entry at most once per session. When nothing matches clearly it adds nothing.
 
 "Approved" here means the same as in the resume brief: an entry you approved in
-`engram review`, confirmed, or pinned. An entry an agent saved directly in the
-default approval mode is usable but not approved, so the hook does not list it;
-a store in which you have reviewed nothing yet gets no lines from this hook.
+`engram review`, confirmed with `engram confirm`, or pinned, whose content has
+not been edited since. An entry an agent saved directly in the default approval
+mode is usable but not approved, even if the agent also confirmed it over MCP,
+so the hook does not list it; a store in which you have reviewed nothing yet
+gets no lines from this hook.
 
 The hook reads the store read-only, makes no network request and no MCP call,
 and always lets the prompt through: it is registered with a 5-second timeout and

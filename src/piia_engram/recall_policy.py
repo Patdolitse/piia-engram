@@ -271,10 +271,48 @@ def is_pinned(row: Mapping[str, Any]) -> bool:
 # What an Owner review leaves on a row. The review labels alone do not tell a
 # reviewed row from one saved straight to ``verified`` (the default write path
 # sets ``approval_status=approved`` on both), so a trust label shown to an agent
-# also needs this stamp. Only the review paths write it; a write never carries
-# it in. A caller-chosen source name or promotion field is not evidence.
+# also needs this stamp. Only the local review paths write it (engram review,
+# the local confirm command, the onboard accept); a write never carries it in,
+# an update cannot change provenance, and a confirmation over MCP records
+# ``confirmation_origin=mcp`` without it. A caller-chosen source name or
+# promotion field is not evidence.
 _OWNER_CONFIRMATIONS = frozenset({"human", "anchor", "test_signal"})
 _PLAYBOOK_OWNER_APPROVAL = "owner_review"
+_LEGACY_PROMOTION = "user_confirmed"
+
+
+def _row_version(row: Mapping[str, Any]) -> int | None:
+    try:
+        return int(row.get("version") or 1)
+    except (TypeError, ValueError):
+        return None
+
+
+def _local_review_stamp(row: Mapping[str, Any], provenance: Mapping[str, Any]) -> bool:
+    """A local Owner confirmation that covers the entry's current version.
+
+    Entries reviewed before the stamp existed carry only what ``engram review``
+    approval always wrote (a human confirmation together with the
+    ``user_confirmed`` promotion) and no confirmation origin; they count while
+    they are still at their first version. Any confirmation made since then
+    records its origin, so an MCP confirmation cannot complete that pattern.
+    """
+    if _norm(provenance.get("confirmation_source")) not in _OWNER_CONFIRMATIONS:
+        return False
+    version = _row_version(row)
+    if version is None:
+        return False
+    if "owner_reviewed_version" in provenance:
+        reviewed = provenance.get("owner_reviewed_version")
+        return isinstance(reviewed, int) and not isinstance(reviewed, bool) and reviewed == version
+    if "confirmation_origin" in provenance:
+        return False
+    return (
+        _norm(provenance.get("confirmation_source")) == "human"
+        and _norm(row.get("promotion_reason")) == _LEGACY_PROMOTION
+        and bool(row.get("promoted_at"))
+        and version == 1
+    )
 
 
 def is_owner_reviewed(row: Mapping[str, Any], *, playbook: bool = False) -> bool:
@@ -285,6 +323,11 @@ def is_owner_reviewed(row: Mapping[str, Any], *, playbook: bool = False) -> bool
     reviewed it. Every surface that shows a trust label (the resume brief index,
     the prompt hook) uses this one test to tell "approved" from "auto-extracted,
     unreviewed". It never changes eligibility.
+
+    A confirmation counts only when it was made locally (``engram review``
+    approval, the local confirm command, the onboard accept) and the entry's
+    content has not been edited since (its version is still the one reviewed).
+    A confirmation an agent made over MCP never counts, in any approval mode.
 
     ``playbook=True`` also accepts the stamp the local playbook approval leaves
     on the playbook file. A playbook written over MCP is a proposal in every
@@ -302,10 +345,7 @@ def is_owner_reviewed(row: Mapping[str, Any], *, playbook: bool = False) -> bool
     ):
         return True
     provenance = row.get("provenance")
-    return (
-        isinstance(provenance, Mapping)
-        and _norm(provenance.get("confirmation_source")) in _OWNER_CONFIRMATIONS
-    )
+    return isinstance(provenance, Mapping) and _local_review_stamp(row, provenance)
 
 
 def pinned_first(rows: Iterable[Any]) -> list:
