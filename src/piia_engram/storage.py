@@ -933,7 +933,49 @@ def _legacy_project_id(folder: str) -> str:
     return _hash_project_identity_key(_legacy_project_identity_key(folder))
 
 
+# Folder -> project identity, kept for the length of one read only. Resolving
+# a folder walks the file system (git markers, path resolution); a read that
+# scopes every knowledge row to one project asked the same question once per
+# row. Nothing is kept outside ``project_identity_memo()``: between reads the
+# folder may have become a repository, or stopped being one.
+_PROJECT_IDENTITY_MEMO: ContextVar[dict | None] = ContextVar(
+    "engram_project_identity_memo", default=None
+)
+
+
+@contextmanager
+def project_identity_memo() -> Iterator[None]:
+    """Resolve each folder's project id / aliases once inside this block.
+
+    Re-entrant: a nested block reuses the outer one. A worker thread does not
+    inherit it and resolves for itself.
+    """
+    if _PROJECT_IDENTITY_MEMO.get() is not None:
+        yield
+        return
+    token = _PROJECT_IDENTITY_MEMO.set({})
+    try:
+        yield
+    finally:
+        _PROJECT_IDENTITY_MEMO.reset(token)
+
+
+def _memoized_identity(kind: str, folder: str, compute):
+    memo = _PROJECT_IDENTITY_MEMO.get()
+    if memo is None or not isinstance(folder, str):
+        return compute(folder)
+    key = (kind, folder)
+    if key not in memo:
+        memo[key] = compute(folder)
+    return memo[key]
+
+
 def _project_id(folder: str) -> str:
+    """Stable short hash for a canonical project identity (see ``_resolve_project_id``)."""
+    return _memoized_identity("id", folder, _resolve_project_id)
+
+
+def _resolve_project_id(folder: str) -> str:
     """Stable short hash for a canonical project identity.
 
     v3.30 M3 fix: empty / whitespace-only folder maps to a fixed
@@ -951,6 +993,11 @@ def _project_id(folder: str) -> str:
 
 
 def _project_id_aliases(folder: str) -> tuple[str, ...]:
+    """Canonical id plus legacy path-hash ids (see ``_resolve_project_id_aliases``)."""
+    return _memoized_identity("aliases", folder, _resolve_project_id_aliases)
+
+
+def _resolve_project_id_aliases(folder: str) -> tuple[str, ...]:
     """Return canonical id plus legacy path-hash ids for read-only lookup.
 
     This intentionally does not rewrite old records. Callers can read legacy

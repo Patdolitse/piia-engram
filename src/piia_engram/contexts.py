@@ -29,6 +29,7 @@ from . import brief_index as _brief_index
 from . import recall_policy as _recall_policy
 from .continuity_digest import build_session_digest, sanitize_digest_value
 from .encoding_repair import repair_text
+from . import storage as _storage
 from .storage import _atomic_write_json, _project_id, _project_id_aliases
 from .store_paths import confined_path
 from . import open_loops as _open_loops
@@ -159,6 +160,18 @@ def _escape_resume_brief_text(value: Any) -> str:
         out.append("&lt;" + s[hit + 1 : end] + "&gt;")
         idx = end + 1
     return "".join(out)
+
+
+def _one_project_identity_per_read(method):
+    """Resolve each project folder's identity once for the whole read."""
+    import functools
+
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with _storage.project_identity_memo():
+            return method(self, *args, **kwargs)
+
+    return wrapper
 
 
 def _resume_index_title(kind: str, row: dict[str, Any]) -> str:
@@ -2088,6 +2101,7 @@ class ContextStoreMixin:
         "README.zh-CN.md",
     )
 
+    @_one_project_identity_per_read
     def get_resume_brief(
         self,
         project_folder: str = "",
