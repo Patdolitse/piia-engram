@@ -13,11 +13,14 @@ RETRIEVAL_HINT = (
 )
 
 
-def select_resume_fields(handoff, freshness, snapshot, digests, token_budget=2000):
+def select_resume_fields(handoff, freshness, snapshot, digests, token_budget=2000,
+                         *, open_loops=None):
     """Bound each key independently; background cannot spend a key's allowance.
 
     The budget is a soft character estimate, not a tokenizer or JSON wire cap.
     Source selection, eligibility and permissions remain the caller's decisions.
+    ``open_loops`` (optional) drops closed items from the chosen source's full
+    values before any cut, so a closed item never uses up a slot.
     """
     budget = max(0, int(token_budget))
     limit = 48 if budget <= 128 else 120 if budget <= 256 else 240
@@ -73,6 +76,18 @@ def select_resume_fields(handoff, freshness, snapshot, digests, token_budget=200
                 result["last_failure_reason"] = task["last_failure_reason"] or "unknown"
                 constraints = [task["constraint"]] if task["constraint"] else []
 
+    if isinstance(constraints, str):
+        constraints = [constraints]
+    if not isinstance(constraints, list):
+        constraints = []
+    if open_loops is not None:
+        try:
+            kept, kept_constraints = open_loops(deepcopy(result), list(constraints))
+        except Exception:
+            pass  # a filter problem never costs the handoff itself
+        else:
+            result, constraints = kept, kept_constraints
+
     def bound(value, key):
         text = str(sanitize_digest_value(value) or "").strip()
         if len(text) > limit:
@@ -90,10 +105,6 @@ def select_resume_fields(handoff, freshness, snapshot, digests, token_budget=200
         if len(values) > count:
             omitted.append(key)
         result[key] = [bound(value, key) for value in values[:count] if str(value).strip()]
-    if isinstance(constraints, str):
-        constraints = [constraints]
-    if not isinstance(constraints, list):
-        constraints = []
     if len(constraints) > count:
         omitted.append("constraints")
     constraints = [bound(value, "constraints") for value in constraints[:count] if str(value).strip()]

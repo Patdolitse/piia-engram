@@ -30,6 +30,7 @@ from .continuity_digest import build_session_digest, sanitize_digest_value
 from .encoding_repair import repair_text
 from .storage import _atomic_write_json, _project_id, _project_id_aliases
 from .store_paths import confined_path
+from . import open_loops as _open_loops
 from .resume_selection import EARLIER_RECORD, RETRIEVAL_HINT, select_resume_fields
 
 logger = logging.getLogger(__name__)
@@ -820,8 +821,16 @@ class ContextStoreMixin:
         *,
         project_folder: str = "",
         limit: int = 6,
+        also_newer_than: float | None = None,
+        also_limit: int = 0,
+        also_scan: int = 0,
     ) -> list[dict[str, Any]]:
         """Return recent digest sidecars only; never read raw session bodies.
+
+        ``also_newer_than`` (a timestamp) keeps the walk going past ``limit``
+        for up to ``also_limit`` more digests of sessions written after that
+        time, reading at most ``also_scan`` further sidecars (other projects'
+        included); without it the walk stops at ``limit`` as before.
 
         Only the newest ``RESUME_DIGEST_SCAN_LIMIT`` sessions that have a digest
         sidecar are inspected. Each tool directory is listed once; a session
@@ -877,7 +886,14 @@ class ContextStoreMixin:
         except Exception:
             return []
         session_files.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+        extra_reads = 0
         for _mtime, tool_name, session_id in session_files[:RESUME_DIGEST_SCAN_LIMIT]:
+            if len(digests) >= limit:
+                if (also_newer_than is None or _mtime < also_newer_than
+                        or len(digests) >= limit + max(0, int(also_limit or 0))
+                        or extra_reads >= max(0, int(also_scan or 0))):
+                    break
+                extra_reads += 1
             sidecar = _session_digest_sidecar(tool_dirs_by_name[tool_name], session_id)
             if sidecar is None or not sidecar.is_file():
                 continue  # no digest to read: skip without a guarded read
@@ -909,8 +925,6 @@ class ContextStoreMixin:
                     "project_id": source_project,
                 }
             digests.append(digest)
-            if len(digests) >= limit:
-                break
         return digests
 
     @staticmethod
@@ -1290,8 +1304,14 @@ class ContextStoreMixin:
             digests=digests,
         )
         authoritative_handoff = handoff_state["handoff"]
+        try:
+            pack_open_loops = _open_loops.build_filter(
+                self.root, project_folder, handoff_state["freshness"], snapshot, digests)
+        except Exception:
+            pack_open_loops = None
         authoritative_handoff, key_constraints, field_cuts = select_resume_fields(
-            authoritative_handoff, handoff_state["freshness"], snapshot, digests, token_budget
+            authoritative_handoff, handoff_state["freshness"], snapshot, digests, token_budget,
+            open_loops=pack_open_loops,
         )
         for field in field_cuts:
             _omit(field, "budget", "handoff")
@@ -2433,7 +2453,11 @@ class ContextStoreMixin:
         # ---- 0. Handoff hero (always first) ----------------------------
         handoff_digests: list[dict[str, Any]] = []
         try:
-            handoff_digests = self._recent_session_digests(project_folder=project_folder, limit=1)
+            # Past the newest record, only sessions written after a checkpoint
+            # that still lists open steps are read (they may list one as completed).
+            handoff_digests = self._recent_session_digests(
+                project_folder=project_folder, limit=1,
+                **_open_loops.evidence_window(project_snapshot))
             handoff_state = self._project_handoff_from_sources(
                 project_folder=project_folder,
                 snapshot=project_snapshot,
@@ -2457,10 +2481,18 @@ class ContextStoreMixin:
             }
         structured_handoff = handoff_state["handoff"]
         resume_freshness = handoff_state["freshness"]
+        try:
+            open_loop_filter = _open_loops.build_filter(
+                self.root, project_folder, resume_freshness, project_snapshot, handoff_digests)
+        except Exception:
+            open_loop_filter = None
         structured_handoff, key_constraints, field_cuts = select_resume_fields(
             structured_handoff, resume_freshness, project_snapshot,
-            handoff_digests, token_budget
+            handoff_digests, token_budget, open_loops=open_loop_filter
         )
+        open_loop_report = open_loop_filter.report() if open_loop_filter is not None else {}
+        if open_loop_report:
+            structured_handoff["open_loops"] = open_loop_report
         field_cuts.extend(background_cuts)
         from .connection_report import store_identity
         store = store_identity(self.root)
@@ -2510,6 +2542,8 @@ class ContextStoreMixin:
             handoff_lines.append("- **blocked_on**: unknown")
         handoff_lines.extend("- **constraints**: " + _escape_resume_brief_text(value)
                              for value in key_constraints or ["unknown"])
+        if open_loop_report.get("carried_over"):
+            handoff_lines.append("- **open_items**: " + _open_loops.CARRIED_OVER_NOTE)
         handoff_lines.append("- **source**: " + str(resume_freshness.get("authoritative_source", "unknown"))
                              + "; " + EARLIER_RECORD)
         handoff_lines.append(

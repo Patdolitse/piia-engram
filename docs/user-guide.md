@@ -139,6 +139,27 @@ Three levels of recovery, fastest first:
 | Standard | `get_user_context(level="standard")` | <1s |
 | Full | `get_user_context(level="full")` (adds conflicts + sync) | 1–2s |
 
+### Closing open handoff items
+
+The handoff repeats what an earlier record left open: the focus, next steps,
+blockers, constraints and the last failure reason. When one of them is no
+longer true, close it so the next session is not sent after finished work:
+
+- `engram loops` lists the open items of every known project (`--project
+  <folder>` for one), each with its id and the record it comes from. `--all`
+  also lists closed items.
+- `engram loops close <id> --status done|cancelled|obsolete` shows what would
+  be closed; add `--yes` to close it. `engram loops reopen <id> --yes` undoes
+  that. Both are recorded in the audit log.
+- A closed item is no longer shown in the resume brief. The session records
+  and project checkpoints themselves are not changed.
+- Only this local command closes an item. Agents cannot close items over MCP.
+- A next step saved in a project checkpoint also stops being shown when a
+  later session of the same project lists that same step as completed.
+- When later sessions say nothing about an item, it stays, and the brief adds
+  an `open_items` line saying the items come from an earlier checkpoint.
+- If a later record states a closed item again, it is shown again.
+
 Every record carries a `source_tool` field so you can always trace which tool
 wrote it. For the full treatment — multi-tool coexistence, identity-field
 provenance, conflict handling, and a metadata-only continuity proof — see the

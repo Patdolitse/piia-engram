@@ -4131,6 +4131,7 @@ from .cli_commands import (  # noqa: E402,F401 — re-exports
     run_anchors,
     run_pin,
     run_unpin,
+    run_loops,
     run_onboard,
     run_onboard_accept,
     _run_telemetry_cli,
@@ -4472,6 +4473,8 @@ def main() -> None:
         sys.exit(run_pin(args[1:]))
     elif args[0] == "unpin":
         sys.exit(run_unpin(args[1:]))
+    elif args[0] == "loops":
+        sys.exit(run_loops(args[1:]))
     elif args[0] == "onboard":
         sys.exit(run_onboard(args[1:]))
     elif args[0] == "onboard-accept":
@@ -4655,6 +4658,7 @@ def main() -> None:
             "  engram anchors check   Owner-run anchor revalidation for the current repo\n"
             "  engram pin <id>         Pin a trusted entry: kept and shown first (--list, --kind)\n"
             "  engram unpin <id>       Remove a pin\n"
+            "  engram loops            List open handoff items; close <id> / reopen <id> (--yes)\n"
             "  engram onboard [--root PATH]  Scan repo anchors -> staging candidate repo-facts\n"
             "  engram onboard-accept --all [--yes]  Verify & accept repo-fact candidate(s) (single: <id>)\n"
             "  engram playbook install <builtin-name> [--yes]\n"

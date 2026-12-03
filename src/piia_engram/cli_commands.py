@@ -1113,6 +1113,158 @@ def run_unpin(argv: list[str] | None = None) -> int:
     return _print_pin_result(pinning.unpin(Engram(), item_id, kind or None), json_output)
 
 
+def _print_loops_usage() -> None:
+    print(
+        "Usage:\n"
+        "  engram loops [--project <folder>] [--all] [--json]\n"
+        "  engram loops close <id> [--status done|cancelled|obsolete] [--note <text>]\n"
+        "                          [--project <folder>] [--yes] [--json]\n"
+        "  engram loops reopen <id> [--project <folder>] [--yes] [--json]\n\n"
+        "Lists the open handoff items (focus, next step, blocker, constraint, last failure\n"
+        "reason) the resume brief repeats from earlier records, with the record each one\n"
+        "comes from. A closed item is no longer shown in the brief. close and reopen only\n"
+        "preview until --yes is given; agents cannot close items over MCP.\n"
+        "--all also lists closed items. Without --project, every known project is listed."
+    )
+
+
+_LOOPS_VALUE_FLAGS = ("--project", "--project-folder", "--status", "--note")
+_LOOPS_FLAGS = ("--all", "--json", "--yes")
+
+
+def _parse_loops_args(args: list[str]) -> tuple[list[str], dict[str, str], set[str], str]:
+    """(positionals, values, flags, error)."""
+    positionals: list[str] = []
+    values: dict[str, str] = {}
+    flags: set[str] = set()
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg in _LOOPS_VALUE_FLAGS:
+            if index + 1 >= len(args):
+                return positionals, values, flags, f"{arg} requires a value"
+            values["--project" if arg == "--project-folder" else arg] = args[index + 1]
+            index += 2
+            continue
+        if arg in _LOOPS_FLAGS:
+            flags.add(arg)
+        elif arg.startswith("--"):
+            return positionals, values, flags, f"Unknown option: {arg}"
+        else:
+            positionals.append(arg)
+        index += 1
+    return positionals, values, flags, ""
+
+
+def _loops_source_label(source: dict) -> str:
+    session = source.get("session") or {}
+    origin = {"project_checkpoint": "project checkpoint",
+              "session_digest": "session record"}.get(source.get("authority"), "unknown record")
+    parts = [origin]
+    if session.get("tool") or session.get("session_ref"):
+        parts.append("session " + "/".join(
+            str(session[key]) for key in ("tool", "session_ref") if session.get(key)))
+    if source.get("generated_at"):
+        parts.append(str(source["generated_at"]))
+    return ", ".join(parts)
+
+
+def _print_loops_item(item: dict) -> None:
+    if item["state"] == "open":
+        state = "open"
+    else:
+        state = f"closed: {item.get('status', '')}"
+        if item.get("closed_by") == "later_record":
+            state += " (by a later session record)"
+    W._safe_print(f"  {item['id']}  {item['kind']:<19} [{state}]  {item['text']}")
+
+
+def run_loops(argv: list[str] | None = None) -> int:
+    """Owner-only: list the open handoff items, close one, or reopen one."""
+    W._configure_utf8_stdio()
+    args = list(argv or [])
+    if args and args[0] in ("-h", "--help"):
+        _print_loops_usage()
+        return 0
+    positionals, values, flags, error = _parse_loops_args(args)
+    verb = positionals[0] if positionals else "list"
+    if not error and verb not in ("list", "close", "reopen"):
+        error = f"Unknown subcommand: {verb}"
+    if not error and verb in ("close", "reopen") and len(positionals) != 2:
+        error = f"engram loops {verb} needs exactly one item id"
+    if not error and verb == "list" and len(positionals) > 1:
+        error = "engram loops takes no item id; use close <id> or reopen <id>"
+    from piia_engram import open_loops
+
+    status = values.get("--status", "done")
+    if not error and verb == "close" and status not in open_loops.STATUSES:
+        error = "--status is one of: " + ", ".join(open_loops.STATUSES)
+    if error:
+        print(error)
+        _print_loops_usage()
+        return 2
+    from piia_engram.core import Engram
+
+    json_output = "--json" in flags
+    project = values.get("--project")
+    if verb == "list":
+        eng = Engram(read_only=True)
+        folders = open_loops.known_projects(eng, project)
+        if project is None:
+            here = os.getcwd()
+            if here not in folders:
+                folders.append(here)
+        groups = []
+        for folder in folders:
+            groups.extend(open_loops.list_items(eng, folder))
+        if "--all" not in flags:
+            for group in groups:
+                group["items"] = [item for item in group["items"] if item["state"] == "open"]
+        if json_output:
+            W._safe_print(json.dumps({"projects": groups}, ensure_ascii=False, indent=2))
+            return 0
+        shown = [group for group in groups if group["items"]]
+        if not shown:
+            print("No open handoff items.")
+            return 0
+        for group in shown:
+            W._safe_print(group["project_folder"] or "(no project)")
+            W._safe_print(f"  from: {_loops_source_label(group['source'])}")
+            if group.get("carried_over"):
+                W._safe_print("  note: newer session records neither repeat nor close these items")
+            for item in group["items"]:
+                _print_loops_item(item)
+        print("\nClose one with: engram loops close <id> [--status done|cancelled|obsolete] --yes")
+        return 0
+
+    confirm = "--yes" in flags
+    eng = Engram() if confirm else Engram(read_only=True)
+    if verb == "close":
+        result = open_loops.close(eng, positionals[1], status=status, project_folder=project,
+                                  note=values.get("--note", ""), confirm=confirm)
+    else:
+        result = open_loops.reopen(eng, positionals[1], project_folder=project, confirm=confirm)
+    if json_output:
+        W._safe_print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif result.get("error"):
+        W._safe_print(f"{result['error']}: {result.get('message', '')}".rstrip(": "))
+    else:
+        item = result.get("item") or {}
+        action = f"close as {status}" if verb == "close" else "reopen"
+        label = {
+            "preview": f"Would {action} (nothing written; add --yes)",
+            "closed": f"Closed as {result.get('closed_as', '')}",
+            "reopened": "Reopened",
+            "already_closed": "Already closed",
+            "already_open": "Already open",
+        }.get(result.get("status"), str(result.get("status")))
+        W._safe_print(label + ":")
+        if item:
+            W._safe_print(f"  {item['id']}  {item['kind']}  {item['text']}")
+            W._safe_print(f"  from: {_loops_source_label(item.get('source') or {})}")
+    return 1 if result.get("error") else 0
+
+
 def _render_first_value_funnel(events: list) -> str:
     """Render the local first-value funnel state from recorded events.
 
