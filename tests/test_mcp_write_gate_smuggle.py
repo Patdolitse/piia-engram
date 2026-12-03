@@ -458,6 +458,8 @@ def test_untrusted_trust_fields_contract() -> None:
         "approval_required",
         "labeling",
         "provenance.confirmation_source",
+        "provenance.confirmation_origin",
+        "provenance.owner_reviewed_version",
         "provenance.anchor_status",
         "provenance.anchor_project_id",
         "provenance.anchor_ref",
