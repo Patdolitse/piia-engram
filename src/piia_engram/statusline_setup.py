@@ -17,7 +17,7 @@ import os
 import re
 import shlex
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from . import claude_code_mcp
 from . import setup_wizard as W
@@ -226,7 +226,8 @@ def build_command(
         windows = W._hook_shell_is_git_bash()
     parts = [W._quote_hook_interpreter(python_path, windows=windows)]
     if script_path is not None:
-        script = Path(script_path).as_posix()
+        # A Windows command keeps forward slashes on every platform.
+        script = (PureWindowsPath(script_path) if windows else Path(script_path)).as_posix()
     else:
         found = Path(statusline.__file__)
         script = found.resolve().as_posix() if found.is_file() else ""
