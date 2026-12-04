@@ -36,7 +36,7 @@ remain local unless a maintainer intentionally promotes a public-safe summary.
 
 | Version | Evidence | Release | Publish run |
 |---------|----------|---------|-------------|
-| v4.32.0 | [v4.32.0.md](v4.32.0.md) | pending | pending |
+| v4.32.0 | [v4.32.0.md](v4.32.0.md) | [release notes](https://github.com/Patdolitse/piia-engram/releases/tag/v4.32.0) | [47274782163](https://github.com/Patdolitse/piia-engram/actions/runs/47274782163) |
 | v4.31.0 | [v4.31.0.md](v4.31.0.md) | [release notes](https://github.com/Patdolitse/piia-engram/releases/tag/v4.31.0) | [47140857321](https://github.com/Patdolitse/piia-engram/actions/runs/47140857321) |
 | v4.30.0 | [v4.30.0.md](v4.30.0.md) | [release notes](https://github.com/Patdolitse/piia-engram/releases/tag/v4.30.0) | [45988370820](https://github.com/Patdolitse/piia-engram/actions/runs/45988370820) |
 | v4.29.0 | [v4.29.0.md](v4.29.0.md) | [release notes](https://github.com/Patdolitse/piia-engram/releases/tag/v4.29.0) | [45786106861](https://github.com/Patdolitse/piia-engram/actions/runs/45786106861) |
