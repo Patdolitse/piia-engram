@@ -6,7 +6,7 @@ All notable changes to Engram are documented in this file. For detailed release 
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [4.32.0] - 2026-12-04
 
 ### Added
 
@@ -19,6 +19,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versions follow 
 ### Changed
 
 - **Behavior change:** the default instruction block and the server instructions ask the AI to say so in half a sentence when a memory from Engram changed what it did. An unedited earlier block is replaced; an edited one is left alone.
+
+### Release Evidence
+
+See the [release evidence declarations](release-evidence/README.md) for the checks required before publication.
 
 ## [4.31.0] - 2026-12-03
 
