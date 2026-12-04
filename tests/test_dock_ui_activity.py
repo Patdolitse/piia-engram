@@ -166,6 +166,11 @@ class TestActivityPage:
         assert start < end
         return self.js[start:end]
 
+    def test_reads_are_counted_in_calls(self):
+        block = self._block()
+        assert 'count: function (n, name) { return n + (name === "tool_read" ? " 次" : " 条"); }' in block
+        assert "T.count(actNumber(event.count), event.event)" in block
+
     def test_page_and_nav_exist(self):
         assert re.search(r'<a data-view="activity"[^>]*>活动 / Activity</a>', self.html)
         assert re.search(r'<section data-view="activity" class="view">', self.html)

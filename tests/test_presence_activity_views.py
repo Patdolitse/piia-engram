@@ -167,6 +167,18 @@ def test_text_in_chinese(eng):
     assert "最近的事件：" in text
 
 
+def test_chinese_events_count_reads_in_calls_and_hints_in_entries(eng):
+    from piia_engram.activity_report import build_activity_report, render_activity_text
+
+    _seed(eng)
+    text = render_activity_text(
+        build_activity_report(Engram(root=eng.root, read_only=True), now=NOW), lang="zh", tz=PLUS8)
+    read_lines = [line for line in text.splitlines() if "AI 读取" in line]
+    hint_lines = [line for line in text.splitlines() if "  提问提示  " in line]
+    assert read_lines and all("2 次" in line and " 条" not in line for line in read_lines)
+    assert hint_lines and all(" 条" in line for line in hint_lines)
+
+
 def test_text_without_records_says_so(eng):
     from piia_engram.activity_report import build_activity_report, render_activity_text
 

@@ -353,7 +353,8 @@
       empty: "这段时间没有活动记录。", off: "活动记录已关闭（ENGRAM_ACTIVITY_LOG）。",
       loading: "正在加载…", failed: "读取活动记录失败。", failedNet: "读取活动记录失败（网络）。",
       events: { brief: "续接简报", prompt_hint: "提问提示", tool_read: "AI 读取" },
-      count: function (n) { return n + " 条"; },
+      // A read is counted in calls, a brief or hint in entries.
+      count: function (n, name) { return n + (name === "tool_read" ? " 次" : " 条"); },
       more: function (total, shown) { return "共 " + total + " 个事件，显示最近 " + shown + " 个。"; },
       open: "点开查看这条"
     },
@@ -366,7 +367,7 @@
       empty: "No activity recorded in this period.", off: "Activity recording is turned off (ENGRAM_ACTIVITY_LOG).",
       loading: "Loading…", failed: "Could not read the activity record.", failedNet: "Could not read the activity record (network).",
       events: { brief: "Resume brief", prompt_hint: "Prompt hint", tool_read: "Read by the AI" },
-      count: function (n) { return String(n); },
+      count: function (n, name) { return String(n); },
       more: function (total, shown) { return total + " events in total, newest " + shown + " shown."; },
       open: "Open this entry"
     }
@@ -475,7 +476,7 @@
       var names = T.events;
       head.appendChild(actEl("span", "tl-event",
         Object.prototype.hasOwnProperty.call(names, event.event) ? names[event.event] : event.event));
-      head.appendChild(actEl("span", "tl-count", T.count(actNumber(event.count))));
+      head.appendChild(actEl("span", "tl-count", T.count(actNumber(event.count), event.event)));
       if (event.project) head.appendChild(actEl("span", "tl-project", event.project));
       row.appendChild(head);
       var items = actItems(event, T);

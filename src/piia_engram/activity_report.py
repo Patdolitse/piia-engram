@@ -263,7 +263,8 @@ def render_activity_text(report: dict[str, Any], *, lang: str = "zh", tz: tzinfo
         label = _EVENT_LABELS.get(name)
         kind = (label[0] if zh else label[1]) if label else _one_line(name)
         count = int(event.get("count", 0) or 0)
-        amount = f"{count} 条" if zh else str(count)
+        unit = "次" if name == "tool_read" else "条"
+        amount = f"{count} {unit}" if zh else str(count)
         items = event.get("items") or []
         if items:
             detail = ("；" if zh else "; ").join(
