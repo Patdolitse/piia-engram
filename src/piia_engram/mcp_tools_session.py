@@ -191,7 +191,7 @@ async def get_resume_brief(
     brief = S._gov_rt.maybe_govern_owner_only(
         S._get_engram().root, brief, tool="get_resume_brief"
     )
-    S._track("get_resume_brief", success=True)
+    S._track("get_resume_brief", success=True, resume_project=project_folder)
     return S._json(brief)
 
 

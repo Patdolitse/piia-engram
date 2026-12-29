@@ -441,6 +441,7 @@ class _SessionTracker:
     })
     # Minimum non-cold-start calls to trigger auto-save
     _MIN_CALLS = 2
+    _FINAL_LOCK_TIMEOUT = 3.0  # shared wait budget for the heartbeat and both locks
 
     _CHECKPOINT_EVERY = 20  # interim save every N real tool calls
     _DEFAULT_HEARTBEAT_INTERVAL = 300  # seconds — every 5 minutes by default
@@ -448,13 +449,17 @@ class _SessionTracker:
     _MIN_HEARTBEAT_INTERVAL = 1
 
     def __init__(self) -> None:
-        self.session_id = f"auto-{_dt.now().strftime('%Y-%m-%dT%H-%M-%S')}"
         self.start_time = _dt.now()
+        # Two clients can start in the same second. Reusing an id appends to
+        # the first file and would inherit its project header.
+        self.session_id = f"auto-{self.start_time:%Y-%m-%dT%H-%M-%S}-{secrets.token_hex(8)}"
         self.tool_name: str = ""        # detected connecting tool
         self.client_info: dict[str, str] = {}  # MCP clientInfo from initialize
         self.project_folder: str = ""   # detected project path
         self.calls: list[dict[str, str]] = []
         self.saved = False
+        self._final_attempted = False
+        self._resume_project = ""
         self._real_call_count = 0       # non-cold-start call counter
         self._checkpoint_seq = 0        # checkpoint sequence number
         # Time-based heartbeat (v3.30 mechanism 2):
@@ -506,8 +511,12 @@ class _SessionTracker:
             return 0  # disabled
         return max(v, _SessionTracker._MIN_HEARTBEAT_INTERVAL)
 
-    def record(self, tool_called: str, args_summary: str = "") -> None:
+    def record(self, tool_called: str, args_summary: str = "", *, resume_project: str = "") -> None:
         with self._lock:
+            # A brief-only session has a scope too. Do not change the default
+            # scope of subsequent tool calls merely by reading a brief.
+            if resume_project and not self._resume_project:
+                self._resume_project = resume_project
             now = _dt.now()
             self.calls.append({
                 "tool_called": tool_called,
@@ -516,15 +525,17 @@ class _SessionTracker:
             })
             self._last_activity_at = now
             self._activity_seq += 1
-            trigger_checkpoint = False
-            if tool_called not in self._COLD_START_TOOLS:
-                self._real_call_count += 1
-                if (self._real_call_count % self._CHECKPOINT_EVERY == 0
-                        and self._real_call_count > 0):
-                    trigger_checkpoint = True
-            if trigger_checkpoint:
-                # Hold the lock through the save to keep counter and
-                # _last_save_at consistent with the snapshot contents.
+            if tool_called in self._COLD_START_TOOLS:
+                return
+            self._real_call_count += 1
+            # Windows Codex can terminate its stdio child without EOF or
+            # atexit. Take one early checkpoint at the normal save threshold
+            # if periodic protection is on. Keep the usual count/timer cadence.
+            if (sys.platform == "win32" and self.tool_name == "codex"
+                    and self._heartbeat_interval > 0 and not self._saved_seq
+                    and self._real_call_count == self._MIN_CALLS):
+                self._interim_save_locked(reason="early")
+            elif self._real_call_count % self._CHECKPOINT_EVERY == 0:
                 self._interim_save_locked(reason="count")
 
     def _heartbeat_tick(self) -> bool:
@@ -615,6 +626,13 @@ class _SessionTracker:
         if not self.project_folder and folder:
             self.project_folder = folder
 
+    def _client_label(self) -> str:
+        if not self.client_info:
+            return ""
+        return _write_provenance.clean_client_text(
+            f"{self.client_info['name']} {self.client_info.get('version', '')}"
+        )
+
     def _interim_save(self) -> None:
         """Save a mid-session checkpoint without marking session as done.
 
@@ -632,21 +650,18 @@ class _SessionTracker:
             reason: short tag included in the checkpoint header so we can
                 tell apart call-count vs time-heartbeat vs manual saves
                 when auditing ~/.engram/contexts/. Values: ``count`` (every
-                CHECKPOINT_EVERY calls), ``heartbeat`` (time-based), or
+                CHECKPOINT_EVERY calls), ``early`` (short session), ``heartbeat`` (timer), or
                 ``manual``.
         """
         self._checkpoint_seq += 1
-        tool = self.tool_name or "mcp_auto"
+        tool = _write_provenance.clean_client_text(self.tool_name) or "mcp_auto"
         duration = max(1, int((_dt.now() - self.start_time).total_seconds() / 60))
 
         seen: dict[str, None] = {}
         for c in self.calls:
             seen.setdefault(c["tool_called"], None)
 
-        client_label = (
-            f"{self.client_info['name']} {self.client_info.get('version', '')}"
-            if self.client_info else ""
-        )
+        client_label = self._client_label()
         content = (
             f"[中间检查点 #{self._checkpoint_seq}] 触发: {reason} · "
             f"会话时长: {duration} 分钟\n"
@@ -671,7 +686,7 @@ class _SessionTracker:
                 tool=tool,
                 content=content,
                 session_id=f"{self.session_id}-cp{self._checkpoint_seq}",
-                project_folder=self.project_folder,
+                project_folder=self.project_folder or self._resume_project,
                 actions=actions,
             )
             # Only mark "saved" if the call succeeded — otherwise the
@@ -685,90 +700,80 @@ class _SessionTracker:
             pass  # silent — checkpoints are best-effort
 
     def auto_save(self) -> None:
-        """Save accumulated session log. Called by atexit handler."""
-        # Stop the heartbeat thread first so it doesn't race the final save.
-        # M5: join the thread to guarantee it isn't mid-write when we
-        # proceed with the final checkpoint below.
+        """Finalize this tracker's activity log, including after transport EOF.
+
+        No client request is running here. Keep the public shutdown gate closed
+        and use the same lock order as a heartbeat (tracker, then store).
+        """
+        deadline = time.monotonic() + self._FINAL_LOCK_TIMEOUT
         self._stop_event.set()
         if self._heartbeat_thread is not None:
-            self._heartbeat_thread.join(timeout=3.0)
-            if self._heartbeat_thread.is_alive():
-                logger.warning(
-                    "heartbeat thread still alive after 3 s join; "
-                    "final save may overlap — proceeding anyway"
-                )
-        if self.saved:
+            self._heartbeat_thread.join(timeout=max(0, deadline - time.monotonic()))
+        if not self._lock.acquire(timeout=max(0, deadline - time.monotonic())):
+            logger.warning("session auto-save failed: tracker lock timeout")
             return
-        # Check minimum work threshold
-        real_calls = [
-            c for c in self.calls
-            if c["tool_called"] not in self._COLD_START_TOOLS
+        try:
+            store = _engram
+            if (self.saved or self._final_attempted or self._real_call_count < self._MIN_CALLS
+                    or store is None or getattr(store, "_read_only", False)):
+                return
+            if not _write_operation_lock.acquire(timeout=max(0, deadline - time.monotonic())):
+                logger.warning("session auto-save failed: store lock timeout")
+                return
+            try:
+                # A sidecar failure can occur after the markdown was appended.
+                # Never retry an uncertain write or report it as a success.
+                self._final_attempted = True
+                with _write_provenance.origin_scope(_write_provenance.ORIGIN_MCP):
+                    self._write_final_context(store)
+                self.saved = True
+            except Exception as exc:
+                logger.warning("session auto-save failed: %s", type(exc).__name__)
+            finally:
+                _write_operation_lock.release()
+        finally:
+            self._lock.release()
+
+    def _write_final_context(self, store) -> None:
+        """Only the activity log. A read session must not rewrite a project
+        snapshot or scan the project tree at shutdown. Explicit wrap-up owns
+        project refreshes.
+        """
+        tool = _write_provenance.clean_client_text(self.tool_name) or "mcp_auto"
+        duration = max(1, int((_dt.now() - self.start_time).total_seconds() / 60))
+
+        # Deduplicated tool list preserving order
+        seen: dict[str, None] = {}
+        for c in self.calls:
+            seen.setdefault(c["tool_called"], None)
+        unique_tools = list(seen.keys())
+
+        client_label = self._client_label()
+        content = (
+            f"[MCP 自动记录] 会话时长: {duration} 分钟\n"
+            f"工具调用次数: {len(self.calls)}\n"
+            f"使用的工具: {', '.join(unique_tools)}\n"
+        )
+        if client_label:
+            content += f"MCP 客户端: {client_label}\n"
+
+        # Keep last 50 actions to prevent oversized files
+        actions = [
+            {
+                "tool_called": c["tool_called"],
+                "arguments_summary": c.get("args_summary", ""),
+                "result_summary": "",
+            }
+            for c in self.calls[-50:]
         ]
-        if len(real_calls) < self._MIN_CALLS:
-            return
-        self.saved = True
 
-        # M2 fix: acquire the same lock the heartbeat thread uses so
-        # that even if join(timeout=3.0) expired and the thread is
-        # still alive, we serialize rather than race the final save.
-        with self._lock:
-            tool = self.tool_name or "mcp_auto"
-            duration = max(1, int((_dt.now() - self.start_time).total_seconds() / 60))
-
-            # Deduplicated tool list preserving order
-            seen: dict[str, None] = {}
-            for c in self.calls:
-                seen.setdefault(c["tool_called"], None)
-            unique_tools = list(seen.keys())
-
-            client_label = (
-                f"{self.client_info['name']} {self.client_info.get('version', '')}"
-                if self.client_info else ""
-            )
-            content = (
-                f"[MCP 自动记录] 会话时长: {duration} 分钟\n"
-                f"工具调用次数: {len(self.calls)}\n"
-                f"使用的工具: {', '.join(unique_tools)}\n"
-            )
-            if client_label:
-                content += f"MCP 客户端: {client_label}\n"
-
-            # Keep last 50 actions to prevent oversized files
-            actions = [
-                {
-                    "tool_called": c["tool_called"],
-                    "arguments_summary": c.get("args_summary", ""),
-                    "result_summary": "",
-                }
-                for c in self.calls[-50:]
-            ]
-
-            try:
-                _locked_engram_call(
-                    _engram.save_agent_context,
-                    tool=tool,
-                    content=content,
-                    session_id=self.session_id,
-                    project_folder=self.project_folder,
-                    actions=actions,
-                )
-            except Exception as exc:
-                logger.warning("session auto-save failed: %s", exc)
-
-        # Auto-update project snapshot with current metrics
-        if self.project_folder:
-            try:
-                project_info = _collect_project_info(self.project_folder)
-                if project_info:
-                    verified_at = _dt.now().isoformat()
-                    project_info["last_auto_snapshot"] = verified_at
-                    _locked_engram_call(
-                        _engram.save_project_snapshot,
-                        self.project_folder,
-                        project_info,
-                    )
-            except Exception as exc:
-                logger.warning("project snapshot auto-update failed: %s", exc)
+        store.save_agent_context(
+            tool=tool,
+            content=content,
+            session_id=self.session_id,
+            project_folder=self.project_folder or self._resume_project,
+            actions=actions,
+        )
 
 
 def _git_dirs_for_project(root: Path) -> tuple[Path, Path] | None:
@@ -1068,7 +1073,7 @@ def _engram_clean_shutdown() -> None:
     except Exception:
         pass
     try:
-        if _engram is not None:
+        if _engram is not None and not getattr(_engram, "_read_only", False):
             _engram._mark_clean_exit(last_session_id=_session.session_id)
     except Exception:
         pass
@@ -1161,7 +1166,7 @@ def _show_usage_notice() -> None:
         module.maybe_show_notice(sys.stderr, mark=False)
 
 
-def _track(tool_name: str, success: bool = True, args_summary: str = "") -> None:
+def _track(tool_name: str, success: bool = True, args_summary: str = "", *, resume_project: str = "") -> None:
     """Record a tool call for telemetry and session auto-tracking.
 
     Flushes every _FLUSH_EVERY calls to avoid losing data when the
@@ -1217,7 +1222,7 @@ def _track(tool_name: str, success: bool = True, args_summary: str = "") -> None
             _track_count = 0
             _flush_telemetry(force=True)
     # Session auto-tracking
-    _session.record(tool_name, args_summary)
+    _session.record(tool_name, args_summary, resume_project=resume_project)
 
 
 def _track_read_safe(tool_name: str, success: bool = True, args_summary: str = "") -> None:

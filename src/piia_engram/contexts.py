@@ -1854,6 +1854,7 @@ class ContextStoreMixin:
         limit: int = 1,
         *,
         scan_limit: int | None = None,
+        prefer_handoffs: bool = False,
     ) -> list[dict[str, Any]]:
         """Return the most recent context sessions.
 
@@ -1866,6 +1867,8 @@ class ContextStoreMixin:
                 across the selected tools are looked at, so the read does not
                 grow with the number of saved sessions. A matching session behind
                 them is not returned. Unset, every file is looked at.
+            prefer_handoffs: For the short resume brief, fill slots with actual
+                handoffs before falling back to generated tool activity logs.
 
         Returns:
             List of ``{tool, session_id, content, modified_at}`` dicts,
@@ -1953,7 +1956,31 @@ class ContextStoreMixin:
                 ).replace(microsecond=0).isoformat(),
             })
 
+        # The early checkpoint is insurance against a host killing stdio.
+        # Once this exact session has a final log in the scoped results,
+        # surface just that log. Keep the fallback on disk and leave other
+        # checkpoint types and direct session lookups untouched.
+        finalized = {
+            (row["tool"], row["session_id"]) for row in matches
+            if row["session_id"].startswith("auto-") and "[MCP 自动记录]" in row["content"][:512]
+        }
+        if finalized:
+            matches = [
+                row for row in matches
+                if not ("触发: early" in row["content"][:512]
+                        and (row["tool"], row["session_id"].rpartition("-cp")[0]) in finalized)
+            ]
         matches.sort(key=lambda x: x["modified_at"], reverse=True)
+        if prefer_handoffs:
+            # A sequence of read-only MCP sessions must not push the actual
+            # task out of both brief slots. Keep the scan and scope bounded.
+            def activity_only(row):
+                if not row["session_id"].startswith("auto-"):
+                    return False
+                body = row["content"][:512]
+                return "[MCP 自动记录]" in body or "[中间检查点 #" in body
+
+            matches.sort(key=activity_only)  # stable within each group
         results: list[dict[str, Any]] = []
         # One confinement check per returned file. A file that is not confined is
         # left out and the next match takes its place, as when the check came
@@ -1967,6 +1994,8 @@ class ContextStoreMixin:
             results.append(item)
             if len(results) == limit:
                 break
+        if prefer_handoffs:
+            results.sort(key=lambda row: row["modified_at"], reverse=True)
         return results
 
     # ------------------------------------------------------------------
@@ -2386,7 +2415,8 @@ class ContextStoreMixin:
         # ---- 4. Recent agent contexts (cross-tool) ---------------------
         try:
             recent = self.get_recent_context(
-                limit=2, project_folder=project_folder, scan_limit=RESUME_DIGEST_SCAN_LIMIT)
+                limit=2, project_folder=project_folder, scan_limit=RESUME_DIGEST_SCAN_LIMIT,
+                prefer_handoffs=True)
             if recent:
                 # Newest-first: cite the most recent session's time in the brand line.
                 last_session_when = str(recent[0].get("modified_at", "") or "")
