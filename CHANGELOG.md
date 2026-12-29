@@ -6,6 +6,14 @@ All notable changes to Engram are documented in this file. For detailed release 
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semantic Versioning](https://semver.org/).
 
+## [4.32.1] - 2026-12-29
+
+### Fixed
+
+- The MCP server can now save the final activity log after a normal shutdown. External writes remain blocked during shutdown. Concurrent sessions started in the same second receive distinct identifiers.
+- Resume briefs prefer task handoffs over activity logs. Sessions that only requested a brief retain the project scope of that request.
+- On Windows, Codex gets an early checkpoint after two eligible calls when heartbeat protection is enabled. Once the final record is available, recent context shows it in place of the early copy.
+
 ## [4.32.0] - 2026-12-04
 
 ### Added

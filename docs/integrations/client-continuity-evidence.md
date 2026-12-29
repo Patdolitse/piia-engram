@@ -3,6 +3,14 @@
 > Public-safe summary. This page intentionally excludes local file paths, raw
 > logs, private markers, machine names, and copied-store contents.
 
+## 4.32.1 shutdown and handoff checks
+
+A Windows test used synthetic projects and four independent stdio client configurations (Codex, Claude Code, Cursor and Claude Desktop). All 12 directed pairs retrieved the expected record within the same project and excluded the other project. The test drove the protocol directly. It does not establish that every desktop model will call a tool on its own.
+
+A normal close after two qualifying calls saves an activity log. A log lists tool activity. Full task details require a handoff with those details. A host that terminates its child without a graceful shutdown can lose work since the last checkpoint. With heartbeat protection enabled, Windows Codex takes an early checkpoint after the second qualifying call. Recent context prefers the final record when both exist. Explicit project updates remain separate from shutdown.
+
+To reproduce the regression tests, run `python -m pytest tests/test_mcp_exit_save.py`. Check the persisted file, a fresh scoped read, the negative project control and the result of repeated shutdown. The exit code alone cannot verify persistence.
+
 ## English Summary
 
 Engram is a local-first identity and memory layer. The current compatibility
@@ -62,6 +70,14 @@ Before citing a client as "verified", use the L-level claim boundaries in
 [`docs/runbooks/agent-client-validation.md`](../runbooks/agent-client-validation.md).
 
 ## 中文摘要
+
+### 4.32.1 退出保存与接续验证
+
+在 Windows 上使用合成项目，按 Codex、Claude Code、Cursor 和 Claude Desktop 的配置分别启动独立的 stdio 进程。12 个跨客户端方向均能读到同项目的预期记录，并排除其他项目的记录。此验证覆盖 MCP 协议，无法据此判断每个桌面客户端的模型是否会主动调用工具。
+
+两次符合条件的调用后，正常退出会保存工具活动。任务目标、约束和下一步等细节需要写入交接内容。启用心跳保护时，Windows 上的 Codex 会在第二次符合条件的调用后保存早期检查点，生成最终记录后优先展示最终记录。进程被强制终止时，最近一次检查点之后的内容仍可能丢失。
+
+运行 python -m pytest tests/test_mcp_exit_save.py 可复验。需检查实际落盘、重新读取、跨项目隔离和重复关闭，不能仅看进程退出码。
 
 Engram 的方向是继续做自己的本地优先、用户可治理的记忆核心，同时为外部客户端提供兼容桥接。Hermes 和 OpenClaw 是 Engram 的外部消费端，不是 Engram 的主线，也不会把 Engram 改造成它们的插件。
 
